@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.leantrack"
+        manifestPlaceholders["appLabel"] = "RideMetric Dev"
         minSdk = 26
         targetSdk = 35
         versionCode = 14
@@ -49,6 +50,9 @@ android {
 
     buildTypes {
         release {
+            // Its own package, so it installs next to the debug app instead of replacing it.
+            applicationIdSuffix = ".release"
+            manifestPlaceholders["appLabel"] = "RideMetric"
             // Debug builds run Compose unoptimised, which is most of the cold-start stutter.
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

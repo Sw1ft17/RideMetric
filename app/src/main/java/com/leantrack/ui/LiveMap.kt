@@ -3,7 +3,6 @@ package com.leantrack.ui
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateCentroid
 import com.leantrack.ride.RideRecorder
 import com.leantrack.AppLog
 import androidx.compose.runtime.remember
@@ -375,7 +374,6 @@ internal fun LiveMap(
                 val first = awaitFirstDown(requireUnconsumed = false)
                 var pinched = false
                 var dragging = false
-                var lastTwoAt = 0L
                 var dragged = Offset.Zero
                 // What to restore if a "drag" turns out to be the first finger of a pinch.
                 val freeBefore = state.free
@@ -395,33 +393,22 @@ internal fun LiveMap(
                                 state.pan = panBefore
                             }
                             pinched = true
-                            dragging = false
-                            dragged = Offset.Zero
-                            lastTwoAt = event.changes.first().uptimeMillis
                             state.touching = true
                             val old = state.manualZoom ?: autoNow
                             val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
                             val turn = event.calculateRotation()
-                            // Following: zoom around the rider. Dragged away: zoom around the fingers.
+                            // Always zoom and turn about the same screen point, never about the fingers,
+                            // so pinching cannot move the map sideways. While following, that point is the rider.
                             if (state.free != null) {
-                                val base = Offset(size.width / 2f, size.height * 0.40f)
-                                // Scale about where the fingers were, then carry the map to where they are now.
-                                // Skipping that second step left the map drifting after quick pinches.
-                                val from = event.calculateCentroid(useCurrent = false)
-                                val to = event.calculateCentroid(useCurrent = true)
-                                if (from != Offset.Unspecified && to != Offset.Unspecified) {
-                                    val rel = base + state.pan - from
-                                    state.pan = to + rotateOffset(rel * 2.0.pow(new - old).toFloat(), turn) - base
-                                }
+                                state.pan = rotateOffset(state.pan * 2.0.pow(new - old).toFloat(), turn)
                             }
                             state.manualZoom = new
                             val nextRot = normalizeHeadingDeg(state.rotationDeg + turn)
                             // Gentle magnetic snap within 2° of North-up when twisting back.
                             state.rotationDeg = if (abs(nextRot) < 2f && abs(turn) < 2.5f) 0f else nextRot
-                        } else {
+                        } else if (!pinched) {
+                            // After a pinch, lift both fingers before dragging. The next touch drags at once.
                             val now = event.changes.first().uptimeMillis
-                            // Fingers never lift at exactly the same moment: ignore the last one briefly.
-                            if (pinched && now - lastTwoAt < 150L) continue
                             val move = event.calculatePan()
                             dragged += move
                             if (!dragging && dragged.getDistance() > viewConfiguration.touchSlop) {
