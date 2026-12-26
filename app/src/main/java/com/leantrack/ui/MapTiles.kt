@@ -49,14 +49,30 @@ private val LeanTrackCartoTone = ColorFilter.colorMatrix(
 private val cartoKey: String = com.leantrack.BuildConfig.CARTO_KEY
 private val stadiaKey: String = com.leantrack.BuildConfig.STADIA_KEY
 internal val useStadia = stadiaKey.isNotBlank()
-private val useCarto = !useStadia && cartoKey.isNotBlank()
+private val useCarto = cartoKey.isNotBlank()
+
+/** Stadia's dark style is grey, so its saved tiles are darkened to sit close to the usual map. */
+private val SavedTone = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            1f, 0f, 0f, 0f, -36f,
+            0f, 1f, 0f, 0f, -36f,
+            0f, 0f, 1f, 0f, -38f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
 
 /** Credit line the tile providers require on the map. */
-internal val MapAttribution = if (useStadia) "© Stadia Maps © OpenMapTiles © OpenStreetMap" else if (useCarto) "© OpenStreetMap contributors © CARTO" else "© OpenStreetMap contributors"
+internal val MapAttribution = (if (useCarto) "© OpenStreetMap © CARTO" else "© OpenStreetMap contributors") +
+    (if (useStadia) " © Stadia Maps © OpenMapTiles" else "")
+
+/** Only for saved areas: Stadia's terms allow keeping these offline. */
+internal fun savedTileUrl(t: Tile) =
+    "https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${t.z}/${t.x}/${t.y}.png?api_key=$stadiaKey"
 
 private fun tileUrl(t: Tile) =
-    if (useStadia) "https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${t.z}/${t.x}/${t.y}.png?api_key=$stadiaKey"
-    else if (useCarto) "https://basemaps.cartocdn.com/rastertiles/dark_all/${t.z}/${t.x}/${t.y}.png?key=$cartoKey"
+    if (useCarto) "https://basemaps.cartocdn.com/rastertiles/dark_all/${t.z}/${t.x}/${t.y}.png?key=$cartoKey"
     else "https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png"
 
 internal fun worldX(lon: Double) = (lon + 180.0) / 360.0
@@ -143,6 +159,7 @@ internal class MapProjection(
 internal object TileCache {
     private val memory = LruCache<String, ImageBitmap>(320)
     private val pending = HashSet<String>()
+    val savedKeys: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** True while downloads are queued or running. */
@@ -185,17 +202,24 @@ internal object TileCache {
         // Don't hammer a bad connection: wait before retrying a tile that just failed.
         if (SystemClock.elapsedRealtime() - (failedAt[key] ?: -10_000L) < 5_000L) return null
         synchronized(pending) { if (!pending.add(key)) return null }
-        val dir = File(ctx.applicationContext.cacheDir, if (useStadia) "tiles-stadia" else if (useCarto) "tiles-carto-dark" else "tiles-osm")
-        if (useStadia && !trimmed) { trimmed = true; pool.execute { trim(dir) } }
+        val dir = File(ctx.applicationContext.cacheDir, if (useCarto) "tiles-carto-dark" else "tiles-osm")
         pool.execute {
             try {
                 if (key !in wanted) return@execute
-                val file = (if (useStadia) OfflineMaps.find(ctx, key) else null) ?: File(dir, "$key.png")
-                if (!file.exists()) download(t, file)
+                var file = File(dir, "$key.png")
+                var saved = false
+                if (!file.exists()) try {
+                    download(t, file)
+                } catch (e: java.io.IOException) {
+                    // No connection: use a saved area if one covers this tile.
+                    file = (if (useStadia) OfflineMaps.find(ctx, key) else null) ?: throw e
+                    saved = true
+                }
                 val bmp = BitmapFactory.decodeFile(file.path)
                 if (bmp == null) {
                     file.delete()
                 } else {
+                    if (saved) savedKeys.add(key) else savedKeys.remove(key)
                     memory.put(key, bmp.asImageBitmap())
                     arrivals[key] = SystemClock.elapsedRealtime()
                     main.post { version.intValue++ }
@@ -212,21 +236,9 @@ internal object TileCache {
         return null
     }
 
-    private var trimmed = false
-
-    /** Stadia's terms: browsed tiles are kept 7 days at most, and here within 20 MB. */
-    private fun trim(dir: File) {
-        val old = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-        var total = 0L
-        for (f in dir.walk().filter { it.isFile }.sortedByDescending { it.lastModified() }) {
-            total += f.length()
-            if (f.lastModified() < old || total > 20L * 1024 * 1024) f.delete()
-        }
-    }
-
-    fun download(t: Tile, file: File) {
+    fun download(t: Tile, file: File, url: String = tileUrl(t)) {
         file.parentFile?.mkdirs()
-        val c = URL(tileUrl(t)).openConnection() as HttpURLConnection
+        val c = URL(url).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack; Android; personal ride logger)")
         c.connectTimeout = 8000
         c.readTimeout = 8000
@@ -262,14 +274,15 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
     }
     // CARTO's raster basemap can't be restyled feature-by-feature; apply a restrained cool grade.
     // Keep the existing OSM fallback's dark inversion untouched.
-    val filter = if (useStadia || useCarto) LeanTrackCartoTone else DarkTiles
+    val online = if (useCarto) LeanTrackCartoTone else DarkTiles
+    fun toneFor(key: String) = if (key in TileCache.savedKeys) SavedTone else online
     for (t in tiles) {
         val dst = IntOffset(t.at.x.roundToInt(), t.at.y.roundToInt())
         val s = ceil(t.size).toInt() + 1
         val img = TileCache.get(ctx, t)
         val fade = if (img != null) TileCache.fade("${t.z}/${t.x}/${t.y}") else 0f
         if (img != null && fade >= 1f) {
-            drawImage(img, dstOffset = dst, dstSize = IntSize(s, s), colorFilter = filter)
+            drawImage(img, dstOffset = dst, dstSize = IntSize(s, s), colorFilter = toneFor("${t.z}/${t.x}/${t.y}"))
             continue
         }
         // Not here yet, or still fading in: stretch a lower-zoom tile we already have, so there are no blank blocks.
@@ -281,11 +294,11 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
             val sh = parent.height / n
             val sx = (t.x - ((t.x shr up) shl up)) * sw
             val sy = (t.y - ((t.y shr up) shl up)) * sh
-            drawImage(parent, srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh), dstOffset = dst, dstSize = IntSize(s, s), colorFilter = filter)
+            drawImage(parent, srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh), dstOffset = dst, dstSize = IntSize(s, s), colorFilter = toneFor("${t.z - up}/${t.x shr up}/${t.y shr up}"))
             break
         }
         if (img != null) {
-            drawImage(img, dstOffset = dst, dstSize = IntSize(s, s), alpha = fade, colorFilter = filter)
+            drawImage(img, dstOffset = dst, dstSize = IntSize(s, s), alpha = fade, colorFilter = toneFor("${t.z}/${t.x}/${t.y}"))
             TileCache.nudge()
         }
     }

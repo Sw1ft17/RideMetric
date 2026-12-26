@@ -111,7 +111,7 @@ internal object OfflineMaps {
                     if (cancelled) { error = "Download cancelled"; break }
                     val files = batch.map { t ->
                         pool.submit<File> {
-                            File(dir, "${t.z}/${t.x}/${t.y}.png").also { TileCache.download(t, it) }
+                            File(dir, "${t.z}/${t.x}/${t.y}.png").also { TileCache.download(t, it, savedTileUrl(t)) }
                         }
                     }
                     bytes += files.sumOf { it.get().length() }
