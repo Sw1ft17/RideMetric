@@ -63,7 +63,7 @@ private val layouts = listOf(StoryLayout.ROUTE, StoryLayout.MAP, StoryLayout.HER
 
 @Composable
 fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
-    BackHandler(onClose)
+    BackHandler(onBack = onClose)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { layouts.size })
@@ -138,7 +138,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
                     .fillMaxHeight()
                     .aspectRatio(9f / 16f)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(if (transparent) checkerBrush() else Color(0xFF121214))
+                    .then(if (transparent) Modifier.background(checkerBrush()) else Modifier.background(Color(0xFF121214)))
                     .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
