@@ -50,7 +50,8 @@ data class StoryOptions(
     val transparent: Boolean = true,
     val shadow: Boolean = false,
     val background: Bitmap? = null,
-    val showMaxLean: Boolean = true
+    val showMaxLean: Boolean = true,
+    val rider: Rider? = null
 )
 
 private const val W = 1080
@@ -76,6 +77,7 @@ fun createRideActivityStory(ride: Ride, options: StoryOptions = StoryOptions()):
         StoryLayout.HERO_LEAN -> drawHeroLeanLayout(c, ride, options)
         StoryLayout.TOP_SPEED -> drawTopSpeedLayout(c, ride, options)
     }
+    options.rider?.takeIf { it.isSet }?.let { drawRider(c, it) }
     return bmp
 }
 
@@ -205,6 +207,32 @@ private fun drawStatRow(c: Canvas, stats: List<Pair<String, String>>, y: Float) 
         c.drawText(label, x, y, centered(0xFF9AA0A8.toInt(), 22f, true))
         c.drawText(value, x, y + 75f, centered(android.graphics.Color.WHITE, 36f, true))
     }
+}
+
+/** Photo (or initial), name and bike, centred above every layout. */
+private fun drawRider(c: Canvas, rider: Rider) {
+    val name = paint(android.graphics.Color.WHITE, 34f, true)
+    val bike = paint(0xFFB0B4BC.toInt(), 26f)
+    val title = rider.name.ifBlank { "Rider" }
+    val textW = max(name.measureText(title), bike.measureText(rider.bike))
+    val r = 48f
+    val cx = (W - (r * 2 + 24f + textW)) / 2f + r
+    val cy = 110f
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = rider.accent }
+    c.drawCircle(cx, cy, r, fill)
+    val photo = rider.photo
+    if (photo != null) {
+        c.save()
+        c.clipPath(Path().apply { addCircle(cx, cy, r - 5f, Path.Direction.CW) })
+        c.drawBitmap(photo, null, RectF(cx - r, cy - r, cx + r, cy + r), Paint(Paint.FILTER_BITMAP_FLAG))
+        c.restore()
+    } else {
+        c.drawText(title.take(1).uppercase(Locale.getDefault()), cx, cy + 15f,
+            centered(android.graphics.Color.rgb(14, 14, 18), 42f, true))
+    }
+    val x = cx + r + 24f
+    c.drawText(title, x, if (rider.bike.isBlank()) cy + 12f else cy - 4f, name)
+    if (rider.bike.isNotBlank()) c.drawText(rider.bike, x, cy + 34f, bike)
 }
 
 // ── Route drawing ────────────────────────────────────────────────────────────

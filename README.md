@@ -11,6 +11,7 @@ RideMetric lets you look back on how you rode: where you went, how fast, and how
 - **Live dashboard** with lean angle, speed, G-force and a map
 - **Ride recording** that starts manually or automatically
 - **Ride history** with routes, stats and personal bests
+- **Rider profile** with your name, photo, bike and color
 - **Ride sharing** with four layouts for social media stories
 - **Crew Up** to see your friends on the map during a group ride
 

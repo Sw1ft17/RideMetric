@@ -1,5 +1,6 @@
 package com.leantrack.crew
 
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -451,6 +452,28 @@ object CrewManager {
                 }
 
                 if (attemptCounter.get() != myAttempt) return@launch
+
+                // Joining needs someone already there; an empty channel means a wrong or closed code.
+                if (!isHost) {
+                    _state.update { it.copy(statusMessage = "Looking for riders in crew $room…") }
+                    var tries = 0
+                    while (tries < 24 && synchronized(riderMap) { riderMap.keys.none { it != riderId } }) {
+                        delay(250)
+                        tries++
+                    }
+                    if (attemptCounter.get() != myAttempt) return@launch
+                    if (synchronized(riderMap) { riderMap.keys.none { it != riderId } }) {
+                        AppLog.w(TAG, "[CREW] room_empty room=$room")
+                        leaveRoom("Room not found")
+                        _state.update {
+                            it.copy(
+                                status = CrewConnectionStatus.ERROR,
+                                statusMessage = "No one is in this crew right now. Check the code."
+                            )
+                        }
+                        return@launch
+                    }
+                }
 
                 AppLog.d(TAG, "[CREW] joined room=$room has_gps=${lastLat != null && lastLon != null}")
                 _state.update {

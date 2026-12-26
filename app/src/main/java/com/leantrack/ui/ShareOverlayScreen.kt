@@ -71,17 +71,19 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
     var transparent by remember { mutableStateOf(true) }
     var shadow by remember { mutableStateOf(false) }
     var showMaxLean by remember { mutableStateOf(true) }
+    var showRider by remember { mutableStateOf(true) }
+    val rider = RiderProfile.current.takeIf { showRider && it.isSet }
     var busy by remember { mutableStateOf(false) }
 
     // Live preview bitmaps (generated off main thread)
     var previews by remember { mutableStateOf<Map<StoryLayout, Bitmap?>>(emptyMap()) }
 
-    LaunchedEffect(ride.summary.id, colorMode, transparent, shadow, showMaxLean) {
+    LaunchedEffect(ride.summary.id, colorMode, transparent, shadow, showMaxLean, rider) {
         val rendered = withContext(Dispatchers.Default) {
             layouts.associateWith { layout ->
                 createRideActivityStory(
                     ride,
-                    StoryOptions(layout, colorMode, transparent, shadow, showMaxLean = showMaxLean)
+                    StoryOptions(layout, colorMode, transparent, shadow, showMaxLean = showMaxLean, rider = rider)
                 )
             }
         }
@@ -93,7 +95,8 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
         colorMode = colorMode,
         transparent = transparent,
         shadow = shadow,
-        showMaxLean = showMaxLean
+        showMaxLean = showMaxLean,
+        rider = rider
     )
 
     Column(
@@ -234,6 +237,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
             ChipButton(if (showMaxLean) "Max lean: on" else "Max lean: off", selected = showMaxLean) { showMaxLean = !showMaxLean }
             ChipButton("Shadow", selected = shadow) { shadow = !shadow }
+            if (RiderProfile.current.isSet) ChipButton("Profile", selected = showRider) { showRider = !showRider }
         }
 
         Spacer(Modifier.height(18.dp))

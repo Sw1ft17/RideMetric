@@ -3,6 +3,8 @@
 ## 0.0.3 (versionCode 14)
 - Rebranded from LeanTrack to RideMetric with a new logo.
 - Grouped Settings redesign, named route colors, share shadow off by default.
+- Rider profile (name, photo, bike, accent color) on this device and on share images.
+- Join room now checks that someone is in the crew; the code box starts empty.
 
 ## 0.0.2 (versionCode 12)
 - Promoted the `0.0.2-glass-blur` build to the official `v0.0.2` release (`versionName = "0.0.2"`, `versionCode = 12`).

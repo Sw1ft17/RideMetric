@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         RideStore.recoverParts(applicationContext, RideRecorder.activeId)
         AppLog.init(applicationContext)
         AppLog.i("RideMetric", AppLog.buildHeader())
+        com.leantrack.ui.RiderProfile.load(this)
         CrewManager.init(applicationContext)
         if (savedInstanceState == null) askLocation.launch(permissionsToAsk())
         setContent {

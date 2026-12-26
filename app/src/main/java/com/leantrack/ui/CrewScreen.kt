@@ -72,7 +72,7 @@ fun CrewScreen(onBack: () -> Unit) {
     val ui by CrewManager.state.collectAsState()
     val logLines by AppLog.lines.collectAsState()
     var name by remember(ui.riderName) { mutableStateOf(ui.riderName) }
-    var room by remember(ui.roomCode) { mutableStateOf(ui.roomCode) }
+    var room by remember { mutableStateOf("") }
     var showLog by remember { mutableStateOf(false) }
 
     val connected = ui.status == CrewConnectionStatus.CONNECTED || ui.status == CrewConnectionStatus.RECONNECTING
@@ -217,7 +217,7 @@ fun CrewScreen(onBack: () -> Unit) {
                     ) { Text("Host new", fontSize = 14.sp) }
                     LeanPrimaryButton(
                         onClick = { CrewManager.joinRoom(ctx, name, room, isHost = false) },
-                        enabled = ui.configured && room.isNotBlank(),
+                        enabled = ui.configured && room.trim().length == 6,
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) { Text("Join room", fontSize = 14.sp) }
                 }

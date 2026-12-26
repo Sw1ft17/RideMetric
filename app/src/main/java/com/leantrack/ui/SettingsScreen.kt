@@ -82,6 +82,7 @@ fun SettingsScreen(
             Spacer(Modifier.width(16.dp))
             Text("Settings", color = LeanTrackColors.CrispWhite, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
+        Section("RIDER PROFILE") { RiderProfileEditor() }
         Section("LIVE HUD") {
             SettingRow(Glyph.LEAN, "Lean angle meter", "Live lean gauge and readout", showLean, onShowLean)
             Line()

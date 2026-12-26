@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.graphics.Color
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -143,7 +144,7 @@ internal fun DrawScope.drawLiveMap(
 
         val me = screenAt(f.lat, f.lon)
         val r = 9.dp.toPx()
-        drawCircle(LeanTrackColors.TelemetryCyan.copy(alpha = 0.22f), r * 2.4f, me)
+        drawCircle(Color(RiderProfile.current.accent).copy(alpha = 0.22f), r * 2.4f, me)
         f.bearing?.let { bearing ->
             rotate(bearing, pivot = me) {
                 val arrow = Path().apply {
@@ -152,7 +153,7 @@ internal fun DrawScope.drawLiveMap(
                     lineTo(me.x - r * 0.9f, me.y - r * 1.3f)
                     close()
                 }
-                drawPath(arrow, LeanTrackColors.TelemetryCyan)
+                drawPath(arrow, Color(RiderProfile.current.accent))
             }
         }
 
@@ -196,7 +197,7 @@ internal fun DrawScope.drawLiveMap(
         }
 
         drawCircle(LeanTrackColors.ScreenBackground, r + 3.dp.toPx(), me)
-        drawCircle(LeanTrackColors.TelemetryCyan, r, me)
+        drawCircle(Color(RiderProfile.current.accent), r, me)
     }
 }
 
