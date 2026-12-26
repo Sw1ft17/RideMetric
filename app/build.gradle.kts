@@ -30,6 +30,8 @@ android {
         // Map tile key comes from the CARTO_KEY build secret, never from the repo. Empty means the OpenStreetMap fallback.
         val cartoKey = escapeBuildConfig(cleanEnv("CARTO_KEY"))
         buildConfigField("String", "CARTO_KEY", "\"$cartoKey\"")
+        val stadiaKey = escapeBuildConfig(cleanEnv("STADIA_API_KEY"))
+        buildConfigField("String", "STADIA_KEY", "\"$stadiaKey\"")
         // Supabase Crew Up multiplayer secrets (publishable/anon client key only). Empty disables online Crew gracefully.
         val supabaseUrl = escapeBuildConfig(cleanEnv("SUPABASE_URL").trimEnd('/'))
         val supabaseKey = escapeBuildConfig(cleanEnv("SUPABASE_KEY"))

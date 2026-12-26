@@ -47,18 +47,21 @@ private val LeanTrackCartoTone = ColorFilter.colorMatrix(
 )
 
 private val cartoKey: String = com.leantrack.BuildConfig.CARTO_KEY
-private val useCarto = cartoKey.isNotBlank()
+private val stadiaKey: String = com.leantrack.BuildConfig.STADIA_KEY
+internal val useStadia = stadiaKey.isNotBlank()
+private val useCarto = !useStadia && cartoKey.isNotBlank()
 
 /** Credit line the tile providers require on the map. */
-internal val MapAttribution = if (useCarto) "© OpenStreetMap contributors © CARTO" else "© OpenStreetMap contributors"
+internal val MapAttribution = if (useStadia) "© Stadia Maps © OpenMapTiles © OpenStreetMap" else if (useCarto) "© OpenStreetMap contributors © CARTO" else "© OpenStreetMap contributors"
 
 private fun tileUrl(t: Tile) =
-    if (useCarto) "https://basemaps.cartocdn.com/rastertiles/dark_all/${t.z}/${t.x}/${t.y}.png?key=$cartoKey"
+    if (useStadia) "https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${t.z}/${t.x}/${t.y}.png?api_key=$stadiaKey"
+    else if (useCarto) "https://basemaps.cartocdn.com/rastertiles/dark_all/${t.z}/${t.x}/${t.y}.png?key=$cartoKey"
     else "https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png"
 
-private fun worldX(lon: Double) = (lon + 180.0) / 360.0
+internal fun worldX(lon: Double) = (lon + 180.0) / 360.0
 
-private fun worldY(lat: Double): Double {
+internal fun worldY(lat: Double): Double {
     val s = sin(Math.toRadians(lat.coerceIn(-85.0511, 85.0511)))
     return 0.5 - ln((1 + s) / (1 - s)) / (4 * PI)
 }
@@ -182,11 +185,12 @@ internal object TileCache {
         // Don't hammer a bad connection: wait before retrying a tile that just failed.
         if (SystemClock.elapsedRealtime() - (failedAt[key] ?: -10_000L) < 5_000L) return null
         synchronized(pending) { if (!pending.add(key)) return null }
-        val dir = File(ctx.applicationContext.cacheDir, if (useCarto) "tiles-carto-dark" else "tiles-osm")
+        val dir = File(ctx.applicationContext.cacheDir, if (useStadia) "tiles-stadia" else if (useCarto) "tiles-carto-dark" else "tiles-osm")
+        if (useStadia && !trimmed) { trimmed = true; pool.execute { trim(dir) } }
         pool.execute {
             try {
                 if (key !in wanted) return@execute
-                val file = File(dir, "$key.png")
+                val file = (if (useStadia) OfflineMaps.find(ctx, key) else null) ?: File(dir, "$key.png")
                 if (!file.exists()) download(t, file)
                 val bmp = BitmapFactory.decodeFile(file.path)
                 if (bmp == null) {
@@ -208,7 +212,19 @@ internal object TileCache {
         return null
     }
 
-    private fun download(t: Tile, file: File) {
+    private var trimmed = false
+
+    /** Stadia's terms: browsed tiles are kept 7 days at most, and here within 20 MB. */
+    private fun trim(dir: File) {
+        val old = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        var total = 0L
+        for (f in dir.walk().filter { it.isFile }.sortedByDescending { it.lastModified() }) {
+            total += f.length()
+            if (f.lastModified() < old || total > 20L * 1024 * 1024) f.delete()
+        }
+    }
+
+    fun download(t: Tile, file: File) {
         file.parentFile?.mkdirs()
         val c = URL(tileUrl(t)).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack; Android; personal ride logger)")
@@ -232,7 +248,12 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
         keys.add("${t.z}/${t.x}/${t.y}")
         if (t.z >= 2) keys.add("${t.z - 2}/${t.x shr 2}/${t.y shr 2}")
     }
+    // Saved areas stop at zoom 16, so ask for that level to stretch when zoomed closer.
+    val deep = tiles.filter { it.z > 16 }.map { Tile(16, it.x shr (it.z - 16), it.y shr (it.z - 16), Offset.Zero, 0f) }
+        .distinctBy { it.x to it.y }
+    if (useStadia) deep.forEach { keys.add("16/${it.x}/${it.y}") }
     TileCache.wanted = keys
+    if (useStadia) deep.forEach { TileCache.get(ctx, it) }
     // One coarse tile covers 16 fine ones, so ask for those first: the map shows something almost at once.
     for (t in tiles) {
         if (t.z >= 2 && TileCache.peek(t.z, t.x, t.y) == null) {
@@ -241,7 +262,7 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
     }
     // CARTO's raster basemap can't be restyled feature-by-feature; apply a restrained cool grade.
     // Keep the existing OSM fallback's dark inversion untouched.
-    val filter = if (useCarto) LeanTrackCartoTone else DarkTiles
+    val filter = if (useStadia || useCarto) LeanTrackCartoTone else DarkTiles
     for (t in tiles) {
         val dst = IntOffset(t.at.x.roundToInt(), t.at.y.roundToInt())
         val s = ceil(t.size).toInt() + 1

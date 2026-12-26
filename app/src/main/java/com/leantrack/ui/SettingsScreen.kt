@@ -95,7 +95,12 @@ fun SettingsScreen(
         }
         Section("MAP & HISTORY") {
             SettingRow(Glyph.HEAT, "Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
-            Line()
+            if (useStadia) {
+                Line()
+                var offline by remember { mutableStateOf(false) }
+                LinkRow(Glyph.EXPORT, "Offline maps", "Save map areas to your phone") { offline = true }
+                if (offline) OfflineMapsDialog { offline = false }
+            }
         }
         var saverNote by remember { mutableStateOf(false) }
         Section("BATTERY") {
@@ -134,7 +139,7 @@ fun SettingsScreen(
             }
         }
         Text(
-            "Built with Kotlin, Jetpack Compose, Supabase Realtime, Android GPS/sensor APIs, and CARTO / OpenStreetMap map tiles. Preferences are saved on this device.",
+            "Built with Kotlin, Jetpack Compose, Supabase Realtime, Android GPS/sensor APIs, and Stadia Maps, CARTO or OpenStreetMap map tiles. Preferences are saved on this device.",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = LeanTrackColors.UnitLabel, fontSize = 12.sp
         )
     }
