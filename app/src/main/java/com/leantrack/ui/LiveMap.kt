@@ -52,6 +52,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.leantrack.crew.CrewRider
+import com.leantrack.crew.CrewLooks
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.leantrack.crew.CrewManager
 import com.leantrack.ui.theme.LeanTrackColors
 import com.leantrack.ui.theme.GlassPanel
@@ -123,6 +131,24 @@ class LiveMapState {
     }
 }
 
+/** A round profile picture inside a ring of the rider's colour, kept upright however the map is turned. */
+private fun DrawScope.drawPhotoBlip(at: Offset, photo: ImageBitmap, border: Color, turn: Float) {
+    val r = 13.dp.toPx()
+    drawCircle(LeanTrackColors.ScreenBackground, r + 4.dp.toPx(), at)
+    drawCircle(border, r + 2.5.dp.toPx(), at)
+    val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(at, r)) }
+    rotate(-turn, pivot = at) {
+        clipPath(circle) {
+            drawImage(
+                photo,
+                dstOffset = IntOffset((at.x - r).toInt(), (at.y - r).toInt()),
+                dstSize = IntSize((r * 2f).toInt() + 1, (r * 2f).toInt() + 1),
+                filterQuality = FilterQuality.Medium
+            )
+        }
+    }
+}
+
 /** Draws the whole live map (tiles, pin route, crew, rider) at [mapSize]. */
 internal fun DrawScope.drawLiveMap(
     ctx: Context,
@@ -173,6 +199,7 @@ internal fun DrawScope.drawLiveMap(
         val me = screenAt(f.lat, f.lon)
         val r = 9.dp.toPx()
         drawCircle(Color(RiderProfile.current.accent).copy(alpha = 0.22f), r * 2.4f, me)
+        val myPhoto = RiderProfile.current.photo?.asImageBitmap()
         f.bearing?.let { bearing ->
             rotate(bearing, pivot = me) {
                 val arrow = Path().apply {
@@ -181,7 +208,10 @@ internal fun DrawScope.drawLiveMap(
                     lineTo(me.x - r * 0.9f, me.y - r * 1.3f)
                     close()
                 }
-                drawPath(arrow, Color(RiderProfile.current.accent))
+                // A photo blip is bigger, so push the arrow out past it.
+                translate(top = if (myPhoto != null) -6.dp.toPx() else 0f) {
+                    drawPath(arrow, Color(RiderProfile.current.accent))
+                }
             }
         }
 
@@ -192,7 +222,9 @@ internal fun DrawScope.drawLiveMap(
             val rLat = rider.lat ?: continue
             val rLon = rider.lon ?: continue
             val pt = screenAt(rLat, rLon)
-            val col = leanColorFor(abs(rider.leanDeg))
+            val look = CrewLooks.byRider[rider.riderId]
+            val col = look?.accent?.let { Color(it) } ?: leanColorFor(abs(rider.leanDeg))
+            val photo = look?.photo
             // Keep riders visible even when their map position is outside the viewport.
             if (pt.x < 0f || pt.x > mapSize.width || pt.y < 0f || pt.y > mapSize.height) {
                 val cx = mapSize.width * 0.5f
@@ -201,6 +233,10 @@ internal fun DrawScope.drawLiveMap(
                 val dy = pt.y - cy
                 val scale = minOf((mapSize.width * 0.44f) / abs(dx).coerceAtLeast(1f), (mapSize.height * 0.44f) / abs(dy).coerceAtLeast(1f))
                 val edge = Offset(cx + dx * scale, cy + dy * scale)
+                if (photo != null) {
+                    drawPhotoBlip(edge, photo, col, if (isRotated) rot else 0f)
+                    continue
+                }
                 drawCircle(LeanTrackColors.ScreenBackground, crewR + 3.dp.toPx(), edge)
                 drawCircle(col, crewR + 1.dp.toPx(), edge)
                 val initials = rider.name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
@@ -217,15 +253,23 @@ internal fun DrawScope.drawLiveMap(
                         lineTo(pt.x - crewR * 0.78f, pt.y - crewR * 1.15f)
                         close()
                     }
-                    drawPath(arrow, col)
+                    translate(top = if (photo != null) -8.dp.toPx() else 0f) { drawPath(arrow, col) }
                 }
             }
-            drawCircle(LeanTrackColors.ScreenBackground, crewR + 2.5.dp.toPx(), pt)
-            drawCircle(col, crewR, pt)
+            if (photo != null) {
+                drawPhotoBlip(pt, photo, col, if (isRotated) rot else 0f)
+            } else {
+                drawCircle(LeanTrackColors.ScreenBackground, crewR + 2.5.dp.toPx(), pt)
+                drawCircle(col, crewR, pt)
+            }
         }
 
-        drawCircle(LeanTrackColors.ScreenBackground, r + 3.dp.toPx(), me)
-        drawCircle(Color(RiderProfile.current.accent), r, me)
+        if (myPhoto != null) {
+            drawPhotoBlip(me, myPhoto, Color(RiderProfile.current.accent), if (isRotated) rot else 0f)
+        } else {
+            drawCircle(LeanTrackColors.ScreenBackground, r + 3.dp.toPx(), me)
+            drawCircle(Color(RiderProfile.current.accent), r, me)
+        }
     }
 }
 

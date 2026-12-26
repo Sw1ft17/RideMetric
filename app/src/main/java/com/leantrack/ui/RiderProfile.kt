@@ -57,7 +57,7 @@ data class Rider(
     val isSet get() = name.isNotBlank() || photo != null
 }
 
-/** Rider profile, kept only on this device. */
+/** Rider profile. Stored on this device; a small copy of the photo and the colour are shared with a joined crew. */
 object RiderProfile {
     var current by mutableStateOf(Rider())
         private set

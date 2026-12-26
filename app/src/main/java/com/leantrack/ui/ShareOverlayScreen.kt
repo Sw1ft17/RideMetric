@@ -1,5 +1,7 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -235,12 +237,23 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-            ChipButton(if (showMaxLean) "Max lean: on" else "Max lean: off", selected = showMaxLean) { showMaxLean = !showMaxLean }
+            ChipButton("Max lean", selected = showMaxLean) { showMaxLean = !showMaxLean }
             ChipButton("Shadow", selected = shadow) { shadow = !shadow }
             if (RiderProfile.current.isSet) ChipButton("Profile", selected = showRider) { showRider = !showRider }
         }
 
         Spacer(Modifier.height(18.dp))
+
+        // Use the icon of the Instagram app on this phone; the camera emoji is the fallback.
+        val instagramIcon = remember {
+            runCatching {
+                val d = ctx.packageManager.getApplicationIcon("com.instagram.android")
+                val b = android.graphics.Bitmap.createBitmap(144, 144, android.graphics.Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, 144, 144)
+                d.draw(android.graphics.Canvas(b))
+                b.asImageBitmap()
+            }.getOrNull()
+        }
 
         // Bottom actions
         Row(
@@ -250,7 +263,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
                 .padding(bottom = 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            ActionBtn("IG Story", "📸") {
+            ActionBtn("Instagram", "📸", image = instagramIcon) {
                 if (busy) return@ActionBtn
                 busy = true
                 scope.launch {
@@ -259,8 +272,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
                     }
                     busy = false
                     if (uri != null) {
-                        // Open share sheet filtered toward Instagram if possible
-                        shareRideActivityStory(ctx, uri)
+                        shareToInstagram(ctx, uri)
                     } else {
                         Toast.makeText(ctx, "Couldn't create image", Toast.LENGTH_SHORT).show()
                     }
@@ -459,7 +471,7 @@ private fun ChipButton(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ActionBtn(label: String, icon: String, onClick: () -> Unit) {
+private fun ActionBtn(label: String, icon: String, image: ImageBitmap? = null, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -474,7 +486,8 @@ private fun ActionBtn(label: String, icon: String, onClick: () -> Unit) {
                 .background(Color(0xFF1C1C20)),
             contentAlignment = Alignment.Center
         ) {
-            Text(icon, fontSize = 20.sp)
+            if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(30.dp).clip(CircleShape))
+            else Text(icon, fontSize = 20.sp)
         }
         Spacer(Modifier.height(6.dp))
         Text(label, color = Color.White.copy(0.75f), fontSize = 12.sp)

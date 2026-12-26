@@ -352,6 +352,7 @@ object CrewManager {
                                     runCatching {
                                         json.decodeFromString(CrewPresenceState.serializer(), presence.state.toString())
                                     }.onSuccess { p ->
+                                        CrewLooks.remember(p)
                                         val existing = riderMap[p.riderId]
                                         riderMap[p.riderId] = existing?.copy(
                                             name = p.name,
@@ -451,7 +452,9 @@ object CrewManager {
                     CrewPresenceState(
                         riderId = riderId,
                         name = name,
-                        joinedAtMs = System.currentTimeMillis()
+                        joinedAtMs = System.currentTimeMillis(),
+                        accent = com.leantrack.ui.RiderProfile.current.accent,
+                        photo = CrewLooks.encode(com.leantrack.ui.RiderProfile.current.photo)
                     )
                 ).jsonObject
                 AppLog.d(TAG, "[CREW] presence_track_start")

@@ -442,6 +442,21 @@ fun shareRideActivityStory(context: Context, uri: Uri) {
     context.startActivity(Intent.createChooser(send, "Share Ride Activity"))
 }
 
+/** Hands the image straight to Instagram; falls back to the share sheet when it isn't installed. */
+fun shareToInstagram(context: Context, uri: Uri) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        setPackage("com.instagram.android")
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(send)
+    } catch (e: android.content.ActivityNotFoundException) {
+        shareRideActivityStory(context, uri)
+    }
+}
+
 /** Copy PNG to clipboard (Android 13+ uses system visual clipboard). */
 fun copyRideActivityToClipboard(context: Context, ride: Ride, options: StoryOptions): Boolean {
     val bitmap = createRideActivityStory(ride, options)

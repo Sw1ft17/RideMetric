@@ -23,7 +23,9 @@ data class CrewTelemetryPacket(
 data class CrewPresenceState(
     val riderId: String,
     val name: String,
-    val joinedAtMs: Long = System.currentTimeMillis()
+    val joinedAtMs: Long = System.currentTimeMillis(),
+    val accent: Int? = null,
+    val photo: String? = null
 )
 
 enum class CrewConnectionStatus {
