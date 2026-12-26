@@ -1,5 +1,10 @@
 package com.leantrack.ui
 
+import com.leantrack.ride.RideRecorder
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Color
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
@@ -78,6 +83,9 @@ class LiveMapState {
     /** Clockwise map rotation in degrees (0 = North-up). */
     var rotationDeg by mutableFloatStateOf(0f)
 
+    /** Extra zoom levels out while a recorded ride is moving. */
+    var rideZoomOut by mutableFloatStateOf(0f)
+
     val following: Boolean get() = free == null && manualZoom == null
     val isRotated: Boolean get() = abs(normalizeHeadingDeg(rotationDeg)) >= 1.5f
 
@@ -105,7 +113,7 @@ internal fun DrawScope.drawLiveMap(
 ) {
     drawRect(LeanTrackColors.ScreenBackground, size = mapSize)
     val f = fix ?: return
-    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0
+    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0 - state.rideZoomOut
     val center = state.free ?: f
     val a = Offset(mapSize.width / 2f, mapSize.height * 0.40f) + state.pan
     val rot = normalizeHeadingDeg(state.rotationDeg)
@@ -283,7 +291,15 @@ internal fun LiveMap(
     crewRiders: List<CrewRider> = emptyList()
 ) {
     val ctx = LocalContext.current
-    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0
+    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0 - state.rideZoomOut
+    // Starts above 10 km/h and ends below 6, so stop-and-go traffic doesn't make the map pump.
+    var moving by remember { mutableStateOf(false) }
+    LaunchedEffect(speedKmh) {
+        val v = speedKmh ?: 0
+        if (v > 10) moving = true else if (v < 6) moving = false
+    }
+    val zoomOut by animateFloatAsState(if (moving && RideRecorder.recording) 1.3f else 0f, tween(1200), label = "rideZoom")
+    SideEffect { state.rideZoomOut = zoomOut }
     val autoNow by rememberUpdatedState(autoZoom)
     val fixNow by rememberUpdatedState(fix)
     Canvas(

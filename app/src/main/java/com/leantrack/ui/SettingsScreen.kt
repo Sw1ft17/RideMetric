@@ -70,8 +70,8 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     Column(
-        Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground).ambientGlow()
-            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().edgeFade().background(LeanTrackColors.ScreenBackground).ambientGlow()
+            .verticalScroll(rememberScrollState()).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {

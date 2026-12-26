@@ -1,5 +1,11 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Image
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
@@ -131,6 +137,67 @@ fun CrewScreen(onBack: () -> Unit) {
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+
+        if (!connected) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                var joining by remember { mutableStateOf(false) }
+                val rider = RiderProfile.current
+                Spacer(Modifier.height(36.dp))
+                Box(
+                    Modifier.size(220.dp).background(
+                        Brush.radialGradient(listOf(Color(rider.accent).copy(alpha = 0.35f), Color.Transparent))
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(128.dp).clip(CircleShape).background(Color(rider.accent)), contentAlignment = Alignment.Center) {
+                        val photo = rider.photo
+                        if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize())
+                        else Text(name.take(1).uppercase(), color = LeanTrackColors.ScreenBackground, fontSize = 48.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                Text("Ride together", color = LeanTrackColors.CrispWhite, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Share a code and see your crew live on the map, wherever they are.",
+                    color = LeanTrackColors.UnitLabel, fontSize = 14.sp, textAlign = TextAlign.Center
+                )
+                if (ui.status != CrewConnectionStatus.IDLE) {
+                    Text(ui.statusMessage, color = messageColor, fontSize = 13.sp, textAlign = TextAlign.Center)
+                }
+                if (rider.name.isBlank()) {
+                    OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Rider name") }, singleLine = true)
+                }
+                if (busy) {
+                    LeanSecondaryButton(onClick = { CrewManager.leaveRoom("Join cancelled") }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel") }
+                } else {
+                    LeanPrimaryButton(
+                        onClick = {
+                            val code = generateRoomCode()
+                            room = code
+                            CrewManager.joinRoom(ctx, name, code, isHost = true)
+                        },
+                        enabled = ui.configured,
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) { Text("Create a crew") }
+                    if (!joining) {
+                        Text("Join existing", Modifier.clickable { joining = true }.padding(12.dp), color = LeanTrackColors.UnitLabel, fontSize = 16.sp)
+                    } else {
+                        OutlinedTextField(room, { room = it.uppercase().take(6) }, Modifier.fillMaxWidth(), label = { Text("6-character code") }, singleLine = true)
+                        LeanSecondaryButton(
+                            onClick = { CrewManager.joinRoom(ctx, name, room, isHost = false) },
+                            enabled = ui.configured && room.length == 6,
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) { Text("Join crew") }
+                    }
+                }
+                GpsStatusLine()
+                Spacer(Modifier.height(16.dp))
+            }
+            return@Column
         }
 
         Column(

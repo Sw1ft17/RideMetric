@@ -1,5 +1,9 @@
 package com.leantrack.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -262,7 +266,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
             .fillMaxSize()
             .background(LeanTrackColors.ScreenBackground)
             .ambientGlow()
-            .safeDrawingPadding()
+            .statusBarsPadding()
             .padding(horizontal = 20.dp)
     ) {
         Header("RIDES", onBack)
@@ -278,7 +282,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
             LazyColumn(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 20.dp)
+                contentPadding = PaddingValues(bottom = 20.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
                 items(rides, key = { it.id }) { ride ->
                     Box(Modifier.animateItem()) { RideRow(ride, best, rides.size >= 2) { onOpen(ride.id) } }
@@ -767,10 +771,11 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     Column(
         Modifier
             .fillMaxSize()
+            .edgeFade()
             .background(LeanTrackColors.ScreenBackground)
             .ambientGlow()
-            .safeDrawingPadding()
             .verticalScroll(scrollState)
+            .safeDrawingPadding()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -908,10 +913,12 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             if (elevationPoints.size >= 2) {
                 var ascent = 0f
                 var descent = 0f
-                for (i in 1 until elevationPoints.size) {
-                    val delta = elevationPoints[i].altitudeM - elevationPoints[i - 1].altitudeM
-                    if (abs(delta) >= 2.5f) {
-                        if (delta > 0f) ascent += delta else descent += -delta
+                var ref = elevationPoints.first().altitudeM
+                for (point in elevationPoints) {
+                    val delta = point.altitudeM - ref
+                    if (abs(delta) >= 3f) {
+                        if (delta > 0f) ascent += delta else descent -= delta
+                        ref = point.altitudeM
                     }
                 }
                 val minElev = elevationPoints.minOf { it.altitudeM }

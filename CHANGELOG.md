@@ -6,6 +6,7 @@
 - Rider profile (name, cropped photo, accent color) on this device and on share images.
 - Join room now checks that someone is in the crew; the code box starts empty.
 - Telemetry and elevation panels collapse; the map color legend no longer overlaps FIT.
+- Elevation ascent/descent counts gradual climbs; map zooms out while riding; new Crew Up start screen; soft screen edges.
 
 ## 0.0.2 (versionCode 12)
 - Promoted the `0.0.2-glass-blur` build to the official `v0.0.2` release (`versionName = "0.0.2"`, `versionCode = 12`).
