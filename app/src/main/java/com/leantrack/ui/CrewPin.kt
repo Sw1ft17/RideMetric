@@ -73,6 +73,7 @@ internal fun DrawScope.drawPinRoute(
     route: List<Pair<Double, Double>>,
     me: LiveFix,
     pin: CrewRider,
+    drop: Float,
     at: (Double, Double) -> Offset
 ) {
     val end = at(pin.pinLat!!, pin.pinLon!!)
@@ -105,7 +106,12 @@ internal fun DrawScope.drawPinRoute(
         }
         next -= len
     }
-    drawCircle(LeanTrackColors.ScreenBackground, 12.dp.toPx(), end)
-    drawCircle(LeanTrackColors.ApexOrangeRed, 9.dp.toPx(), end)
-    drawCircle(LeanTrackColors.CrispWhite, 3.dp.toPx(), end)
+    // Shadow stays on the spot while the pin falls onto it.
+    drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.7f), 3.dp.toPx() + 4.dp.toPx() * drop, end)
+    val tip = end - Offset(0f, (1f - drop) * 120.dp.toPx())
+    val head = tip - Offset(0f, 24.dp.toPx())
+    drawLine(LeanTrackColors.CrispWhite, tip, head, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    drawCircle(LeanTrackColors.ScreenBackground, 13.dp.toPx(), head)
+    drawCircle(LeanTrackColors.ApexOrangeRed, 11.dp.toPx(), head)
+    drawCircle(LeanTrackColors.CrispWhite, 4.dp.toPx(), head)
 }

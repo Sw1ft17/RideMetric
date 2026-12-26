@@ -13,7 +13,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -88,6 +94,9 @@ class LiveMapState {
     var rideZoomOut by mutableFloatStateOf(0f)
 
     /** Road route to the crew pin, as (lat, lon); empty until one is fetched. */
+    /** 0 to 1 as a newly dropped pin falls into place. */
+    var pinDrop by mutableFloatStateOf(1f)
+
     var route by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
 
     val following: Boolean get() = free == null && manualZoom == null
@@ -142,7 +151,7 @@ internal fun DrawScope.drawLiveMap(
         fun screenAt(lat: Double, lon: Double): Offset = proj.at(lat, lon) - Offset(pad, pad)
 
         val pin = crewPin(crewRiders)
-        if (pin != null) drawPinRoute(state.route, f, pin) { la, lo -> screenAt(la, lo) }
+        if (pin != null) drawPinRoute(state.route, f, pin, state.pinDrop) { la, lo -> screenAt(la, lo) }
 
         val me = screenAt(f.lat, f.lon)
         val r = 9.dp.toPx()
@@ -297,19 +306,55 @@ internal fun LiveMap(
     val fixNow by rememberUpdatedState(fix)
     val crewNow by rememberUpdatedState(crewRiders)
     PinRouteUpdater(fix, crewRiders, state)
+
+    // Every phone replays the drop when a newer pin arrives.
+    val pinAt = crewPin(crewRiders)?.pinAtMs
+    LaunchedEffect(pinAt) {
+        if (pinAt != null) animate(0f, 1f, animationSpec = tween(700, easing = Easing {
+            android.view.animation.BounceInterpolator().getInterpolation(it)
+        })) { v, _ -> state.pinDrop = v }
+    }
+
+    var holdAt by remember { mutableStateOf<Offset?>(null) }
+    var holdFill by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(holdAt) {
+        holdFill = 0f
+        if (holdAt != null) animate(0f, 1f, animationSpec = tween(1000, easing = LinearEasing)) { v, _ -> holdFill = v }
+    }
+    val haptic = LocalHapticFeedback.current
     Canvas(
         modifier.pointerInput(Unit) {
-            detectTapGestures(onLongPress = { p ->
-                val f = fixNow ?: return@detectTapGestures
-                if (crewNow.isEmpty()) return@detectTapGestures
-                val c = state.free ?: f
-                val anchor = Offset(size.width / 2f, size.height * 0.40f) + state.pan
-                val unrotated = anchor + rotateOffset(p - anchor, -state.rotationDeg)
-                val proj = FollowProjection(c.lat, c.lon, state.manualZoom ?: autoNow,
-                    size.width.toFloat(), size.height.toFloat(), anchor.x, anchor.y)
-                val (lat, lon) = proj.latLonAt(unrotated)
-                CrewManager.dropPin(lat, lon)
-            })
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val f = fixNow ?: return@awaitEachGesture
+                if (crewNow.isEmpty()) return@awaitEachGesture
+                val p = down.position
+                holdAt = p
+                try {
+                    // Returns early (non-null) if the finger lifts, drags or gets company.
+                    val cancelled = withTimeoutOrNull(1000L) {
+                        while (true) {
+                            val changes = awaitPointerEvent().changes
+                            val c = changes.firstOrNull { it.id == down.id }
+                            if (changes.size > 1 || c == null || !c.pressed ||
+                                (c.position - p).getDistance() > viewConfiguration.touchSlop) break
+                        }
+                        true
+                    }
+                    if (cancelled == null) {
+                        val c = state.free ?: f
+                        val anchor = Offset(size.width / 2f, size.height * 0.40f) + state.pan
+                        val unrotated = anchor + rotateOffset(p - anchor, -state.rotationDeg)
+                        val proj = FollowProjection(c.lat, c.lon, state.manualZoom ?: autoNow,
+                            size.width.toFloat(), size.height.toFloat(), anchor.x, anchor.y)
+                        val (lat, lon) = proj.latLonAt(unrotated)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        CrewManager.dropPin(lat, lon)
+                    }
+                } finally {
+                    holdAt = null
+                }
+            }
         }.pointerInput(Unit) {
             detectTransformGestures { centroid, panChange, zoomChange, rotationChange ->
                 val f = fixNow ?: return@detectTransformGestures
@@ -334,5 +379,13 @@ internal fun LiveMap(
         }
     ) {
         drawLiveMap(ctx, size, fix, speedKmh, state, crewRiders)
+        holdAt?.let { at ->
+            val r = 36.dp.toPx()
+            val ring = Size(r * 2f, r * 2f)
+            val corner = at - Offset(r, r)
+            drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.6f), r, at, style = Stroke(6.dp.toPx()))
+            drawArc(LeanTrackColors.ApexOrangeRed, -90f, 360f * holdFill, false, corner, ring,
+                style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+        }
     }
 }
