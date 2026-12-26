@@ -6,6 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.AnimatedVisibility
+import com.leantrack.ui.crewPin
+import com.leantrack.ui.metersBetween
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -130,11 +133,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
     private var showLeanHud by mutableStateOf(true)
     private var showSpeedHud by mutableStateOf(true)
     private var heatMapEnabled by mutableStateOf(true)
-    private var liveTrailEnabled by mutableStateOf(true)
     private var glassUiEnabled by mutableStateOf(true)
-    private val livePoints = mutableListOf<RidePoint>()
-    private var lastMovingAt = SystemClock.elapsedRealtime()
-    private var lastTrailSampleAt = 0L
     private val askLocation =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { startGps() }
 
@@ -148,7 +147,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         showLeanHud = appPrefs.getBoolean("show_lean_hud", true)
         showSpeedHud = appPrefs.getBoolean("show_speed_hud", true)
         heatMapEnabled = appPrefs.getBoolean("heat_map", true)
-        liveTrailEnabled = appPrefs.getBoolean("live_trail", true)
         glassUiEnabled = appPrefs.getBoolean("glass_ui", true)
         sensors = getSystemService(SensorManager::class.java)
         locations = getSystemService(LocationManager::class.java)
@@ -190,7 +188,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                     showLean = showLeanHud, onShowLean = { saveSetting("show_lean_hud", it); showLeanHud = it },
                                     showSpeed = showSpeedHud, onShowSpeed = { saveSetting("show_speed_hud", it); showSpeedHud = it },
                                     heatMap = heatMapEnabled, onHeatMap = { saveSetting("heat_map", it); heatMapEnabled = it },
-                                    liveTrail = liveTrailEnabled, onLiveTrail = { saveSetting("live_trail", it); liveTrailEnabled = it; if (!it) livePoints.clear() },
                                     glassUi = glassUiEnabled, onGlassUi = { saveSetting("glass_ui", it); glassUiEnabled = it },
                                     onOpenLogs = { screen = Screen.Logs },
                                     onExportDiagnostics = {
@@ -294,7 +291,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         showLeanHud = appPrefs.getBoolean("show_lean_hud", true)
         showSpeedHud = appPrefs.getBoolean("show_speed_hud", true)
         heatMapEnabled = appPrefs.getBoolean("heat_map", true)
-        liveTrailEnabled = appPrefs.getBoolean("live_trail", true)
         glassUiEnabled = appPrefs.getBoolean("glass_ui", true)
         for (type in intArrayOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE)) {
             sensors.getDefaultSensor(type)?.let {
@@ -370,16 +366,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         engine.speedAt = now
         kmh = if (location.speed < 0.8f) 0 else (location.speed * 3.6f).roundToInt()
         RideRecorder.onFix(applicationContext, location)
-        if (liveTrailEnabled) {
-            val speedNow = location.speed * 3.6f
-            if (speedNow >= 4f) lastMovingAt = now
-            if (now - lastMovingAt >= 180_000L) livePoints.clear()
-            if (speedNow >= 4f && now - lastTrailSampleAt >= 2500L) {
-                livePoints.add(RidePoint(now, location.latitude, location.longitude, speedNow, lean))
-                if (livePoints.size > 400) livePoints.removeAt(0)
-                lastTrailSampleAt = now
-            }
-        } else livePoints.clear()
         autoStartCheck(location)
     }
 
@@ -400,12 +386,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
             }
         }
         val leanColor by animatedLeanColor(if (calibrated && !calibrating) lean else 0f)
-        val trail = if (liveTrailEnabled) livePoints.toList() else emptyList()
         val crewState by CrewManager.state.collectAsState()
         val mapState = remember { LiveMapState() }
         var mapSize by remember { mutableStateOf(Size.Zero) }
         var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-        val backdrop: DrawScope.(Size) -> Unit = { sz -> drawLiveMap(ctx, sz, fix, kmh, trail, mapState, crewState.riders) }
+        val backdrop: DrawScope.(Size) -> Unit = { sz -> drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders) }
 
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
@@ -443,7 +428,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                 .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
                 .onSizeChanged { mapSize = Size(it.width.toFloat(), it.height.toFloat()) }
         ) {
-            LiveMap(fix, kmh, trail, mapState, Modifier.fillMaxSize(), crewState.riders)
+            LiveMap(fix, kmh, mapState, Modifier.fillMaxSize(), crewState.riders)
 
             CompositionLocalProvider(
                 LocalGlassTilt provides (lean / 45f).coerceIn(-1f, 1f),
@@ -553,6 +538,26 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                     modifier = Modifier.size(20.dp),
                                     colorFilter = ColorFilter.tint(LeanTrackColors.CrispWhite)
                                 )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(crewLive) {
+                        val pin = crewPin(crewState.riders)
+                        val me = fix
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LeanSecondaryButton(onClick = { CrewManager.dropPin() }, modifier = Modifier.height(40.dp)) {
+                                Text("Share my location", fontSize = 13.sp)
+                            }
+                            if (pin != null) LeanSecondaryButton(
+                                onClick = { if (pin.isSelf) CrewManager.clearPin() },
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                val dist = if (me == null) "" else {
+                                    val m = metersBetween(me.lat, me.lon, pin.pinLat!!, pin.pinLon!!)
+                                    if (m < 1000) " ${m.roundToInt()} m" else " %.1f km".format(m / 1000)
+                                }
+                                Text(if (pin.isSelf) "Clear pin$dist" else "${pin.name}$dist", fontSize = 13.sp, maxLines = 1)
                             }
                         }
                     }

@@ -8,6 +8,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -139,9 +145,10 @@ fun CrewScreen(onBack: () -> Unit) {
             }
         }
 
+        AnimatedContent(connected, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { crewSwap() }, label = "crew") { connected ->
         if (!connected) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -171,6 +178,8 @@ fun CrewScreen(onBack: () -> Unit) {
                 if (rider.name.isBlank()) {
                     OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Rider name") }, singleLine = true)
                 }
+                AnimatedContent(busy, Modifier.fillMaxWidth(), transitionSpec = { crewSwap() }, label = "lobby") { busy ->
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                 if (busy) {
                     LeanSecondaryButton(onClick = { CrewManager.leaveRoom("Join cancelled") }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel") }
                 } else {
@@ -183,22 +192,26 @@ fun CrewScreen(onBack: () -> Unit) {
                         enabled = ui.configured,
                         modifier = Modifier.fillMaxWidth().height(52.dp)
                     ) { Text("Create a crew") }
-                    if (!joining) {
-                        Text("Join existing", Modifier.clickable { joining = true }.padding(12.dp), color = LeanTrackColors.UnitLabel, fontSize = 16.sp)
-                    } else {
+                    AnimatedContent(joining, Modifier.fillMaxWidth(), transitionSpec = { crewSwap() }, label = "join") { open ->
+                        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                            if (!open) Text("Join existing", Modifier.clickable { joining = true }.padding(12.dp), color = LeanTrackColors.UnitLabel, fontSize = 16.sp)
+                            else {
                         OutlinedTextField(room, { room = it.uppercase().take(6) }, Modifier.fillMaxWidth(), label = { Text("6-character code") }, singleLine = true)
                         LeanSecondaryButton(
                             onClick = { CrewManager.joinRoom(ctx, name, room, isHost = false) },
                             enabled = ui.configured && room.length == 6,
                             modifier = Modifier.fillMaxWidth().height(52.dp)
                         ) { Text("Join crew") }
+                            }
+                        }
                     }
+                }
+                }
                 }
                 GpsStatusLine()
                 Spacer(Modifier.height(16.dp))
             }
-            return@Column
-        }
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
         Column(
             Modifier.fillMaxWidth().animateContentSize().glass(RoundedCornerShape(18.dp), 1.0f).padding(16.dp),
@@ -388,8 +401,15 @@ fun CrewScreen(onBack: () -> Unit) {
                 }
             }
         }
+        }
+        }
     }
 }
+
+/** New content fades and rises in while the old fades out, and the size eases between them. */
+private fun crewSwap() =
+    (fadeIn(tween(320, delayMillis = 90)) + slideInVertically(tween(380)) { it / 12 } + scaleIn(tween(380), initialScale = 0.96f))
+        .togetherWith(fadeOut(tween(150)))
 
 @Composable
 private fun CrewRiderRow(rider: CrewRider) {

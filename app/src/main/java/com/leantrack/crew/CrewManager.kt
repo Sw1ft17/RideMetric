@@ -104,6 +104,27 @@ object CrewManager {
     @Volatile private var lastSpeedKmh: Int = 0
     @Volatile private var lastLeanDeg: Float = 0f
 
+    @Volatile private var pinLat: Double? = null
+    @Volatile private var pinLon: Double? = null
+    @Volatile private var pinAtMs: Long = 0L
+
+    /** Pins a spot for the crew; with no arguments, pins where this rider is now. */
+    fun dropPin(lat: Double? = lastLat, lon: Double? = lastLon) {
+        if (lat == null || lon == null) return
+        pinLat = lat; pinLon = lon; pinAtMs = System.currentTimeMillis()
+        sendPinNow()
+    }
+
+    fun clearPin() {
+        pinLat = null; pinLon = null; pinAtMs = 0L
+        sendPinNow()
+    }
+
+    private fun sendPinNow() {
+        lastBroadcastAt = 0L
+        updateLocalTelemetry(lastLat, lastLon, lastBearing, lastSpeedKmh, lastLeanDeg)
+    }
+
     private val riderMap = LinkedHashMap<String, CrewRider>()
 
     private val _state = MutableStateFlow(
@@ -245,6 +266,7 @@ object CrewManager {
         cancelStreams()
         val prevChannel = activeChannel
         activeChannel = null
+        pinLat = null; pinLon = null; pinAtMs = 0L
         synchronized(riderMap) { riderMap.clear() }
 
         _state.update {
@@ -377,7 +399,8 @@ object CrewManager {
                                     speedKmh = packet.speedKmh,
                                     leanDeg = packet.leanDeg,
                                     lastSeenMs = System.currentTimeMillis(),
-                                    isSelf = packet.riderId == riderId
+                                    isSelf = packet.riderId == riderId,
+                                    pinLat = packet.pinLat, pinLon = packet.pinLon, pinAtMs = packet.pinAtMs
                                 )
                             }
                             publishRiders()
@@ -666,7 +689,8 @@ object CrewManager {
                     speedKmh = speedKmh,
                     leanDeg = leanDeg,
                     lastSeenMs = nowMs,
-                    isSelf = true
+                    isSelf = true,
+                    pinLat = pinLat, pinLon = pinLon, pinAtMs = pinAtMs
                 )
                 true
             } else false
@@ -691,7 +715,8 @@ object CrewManager {
             bearing = resolvedBearing,
             speedKmh = speedKmh,
             leanDeg = leanDeg,
-            timestampMs = nowMs
+            timestampMs = nowMs,
+            pinLat = pinLat, pinLon = pinLon, pinAtMs = pinAtMs
         )
 
         if (!broadcastInFlight.compareAndSet(false, true)) return

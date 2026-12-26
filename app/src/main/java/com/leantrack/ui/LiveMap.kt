@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -42,7 +43,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.leantrack.crew.CrewRider
-import com.leantrack.ride.RidePoint
+import com.leantrack.crew.CrewManager
 import com.leantrack.ui.theme.LeanTrackColors
 import com.leantrack.ui.theme.GlassPanel
 import com.leantrack.ui.theme.leanColorFor
@@ -86,6 +87,9 @@ class LiveMapState {
     /** Extra zoom levels out while a recorded ride is moving. */
     var rideZoomOut by mutableFloatStateOf(0f)
 
+    /** Road route to the crew pin, as (lat, lon); empty until one is fetched. */
+    var route by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
+
     val following: Boolean get() = free == null && manualZoom == null
     val isRotated: Boolean get() = abs(normalizeHeadingDeg(rotationDeg)) >= 1.5f
 
@@ -101,13 +105,12 @@ class LiveMapState {
     }
 }
 
-/** Draws the whole live map (tiles, trail, crew, rider) at [mapSize]. */
+/** Draws the whole live map (tiles, pin route, crew, rider) at [mapSize]. */
 internal fun DrawScope.drawLiveMap(
     ctx: Context,
     mapSize: Size,
     fix: LiveFix?,
     speedKmh: Int?,
-    trail: List<RidePoint>,
     state: LiveMapState,
     crewRiders: List<CrewRider> = emptyList()
 ) {
@@ -138,17 +141,8 @@ internal fun DrawScope.drawLiveMap(
 
         fun screenAt(lat: Double, lon: Double): Offset = proj.at(lat, lon) - Offset(pad, pad)
 
-        val stroke = 5.dp.toPx()
-        for (i in 0 until trail.size - 1) {
-            val p1 = screenAt(trail[i].lat, trail[i].lon)
-            val p2 = screenAt(trail[i + 1].lat, trail[i + 1].lon)
-            drawLine(LeanTrackColors.ScreenBackground.copy(alpha = 0.85f), p1, p2, strokeWidth = stroke + 4.dp.toPx(), cap = StrokeCap.Round)
-        }
-        for (i in 0 until trail.size - 1) {
-            val p1 = screenAt(trail[i].lat, trail[i].lon)
-            val p2 = screenAt(trail[i + 1].lat, trail[i + 1].lon)
-            drawLine(leanColorFor(abs(trail[i].lean)), p1, p2, strokeWidth = stroke, cap = StrokeCap.Round)
-        }
+        val pin = crewPin(crewRiders)
+        if (pin != null) drawPinRoute(state.route, f, pin) { la, lo -> screenAt(la, lo) }
 
         val me = screenAt(f.lat, f.lon)
         val r = 9.dp.toPx()
@@ -285,7 +279,6 @@ internal fun FadingCompass(
 internal fun LiveMap(
     fix: LiveFix?,
     speedKmh: Int?,
-    trail: List<RidePoint>,
     state: LiveMapState,
     modifier: Modifier = Modifier,
     crewRiders: List<CrewRider> = emptyList()
@@ -302,8 +295,22 @@ internal fun LiveMap(
     SideEffect { state.rideZoomOut = zoomOut }
     val autoNow by rememberUpdatedState(autoZoom)
     val fixNow by rememberUpdatedState(fix)
+    val crewNow by rememberUpdatedState(crewRiders)
+    PinRouteUpdater(fix, crewRiders, state)
     Canvas(
         modifier.pointerInput(Unit) {
+            detectTapGestures(onLongPress = { p ->
+                val f = fixNow ?: return@detectTapGestures
+                if (crewNow.isEmpty()) return@detectTapGestures
+                val c = state.free ?: f
+                val anchor = Offset(size.width / 2f, size.height * 0.40f) + state.pan
+                val unrotated = anchor + rotateOffset(p - anchor, -state.rotationDeg)
+                val proj = FollowProjection(c.lat, c.lon, state.manualZoom ?: autoNow,
+                    size.width.toFloat(), size.height.toFloat(), anchor.x, anchor.y)
+                val (lat, lon) = proj.latLonAt(unrotated)
+                CrewManager.dropPin(lat, lon)
+            })
+        }.pointerInput(Unit) {
             detectTransformGestures { centroid, panChange, zoomChange, rotationChange ->
                 val f = fixNow ?: return@detectTransformGestures
                 if (state.free == null) state.free = f
@@ -326,6 +333,6 @@ internal fun LiveMap(
             }
         }
     ) {
-        drawLiveMap(ctx, size, fix, speedKmh, trail, state, crewRiders)
+        drawLiveMap(ctx, size, fix, speedKmh, state, crewRiders)
     }
 }

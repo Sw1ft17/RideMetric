@@ -114,6 +114,14 @@ internal class MapProjection(
         return 40_075_016.686 * cos(Math.toRadians(lat)) / scale
     }
 
+    /** Inverse of [at]: the latitude and longitude under a screen point. */
+    fun latLonAt(p: Offset): Pair<Double, Double> {
+        val x = (p.x - ax) / scale + cx
+        val y = (p.y - ay) / scale + cy
+        val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1.0 - 2.0 * y))))
+        return lat to x * 360.0 - 180.0
+    }
+
     fun tiles(): List<Tile> {
         if (scale <= 0.0) return emptyList()
         val z = floor(log2(scale / 192.0)).toInt().coerceIn(0, 18)

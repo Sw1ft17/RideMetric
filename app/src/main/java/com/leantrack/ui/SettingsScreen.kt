@@ -60,8 +60,6 @@ fun SettingsScreen(
     onShowSpeed: (Boolean) -> Unit,
     heatMap: Boolean,
     onHeatMap: (Boolean) -> Unit,
-    liveTrail: Boolean,
-    onLiveTrail: (Boolean) -> Unit,
     glassUi: Boolean,
     onGlassUi: (Boolean) -> Unit,
     onOpenLogs: () -> Unit = {},
@@ -91,7 +89,6 @@ fun SettingsScreen(
         Section("MAP & HISTORY") {
             SettingRow(Glyph.HEAT, "Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
             Line()
-            SettingRow(Glyph.TRAIL, "Recent live trail", "Short trail behind you; clears after 3 minutes stopped", liveTrail, onLiveTrail)
         }
         Section("APPEARANCE") {
             SettingRow(Glyph.GLASS, "Advanced textures", "Backdrop blur and glass surfaces (Android 12+ blur)", glassUi, onGlassUi)
@@ -113,7 +110,7 @@ fun SettingsScreen(
     }
 }
 
-private enum class Glyph { LEAN, SPEED, HEAT, TRAIL, GLASS, EXPORT, LOGS, LINK }
+private enum class Glyph { LEAN, SPEED, HEAT, GLASS, EXPORT, LOGS, LINK }
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -175,7 +172,6 @@ private fun Icon(glyph: Glyph) {
                 line(11f, 12f, 15f, 8f)
             }
             Glyph.HEAT -> { ring(11f, 11f, 9f); ring(11f, 11f, 5f); ring(11f, 11f, 1f) }
-            Glyph.TRAIL -> { line(4f, 18f, 9f, 9f); line(9f, 9f, 13f, 13f); line(13f, 13f, 17f, 6f); ring(18f, 4f, 2f) }
             Glyph.GLASS -> {
                 drawRoundRect(c, Offset(3f * u, 3f * u), Size(12f * u, 12f * u), CornerRadius(3f * u), style = st)
                 drawRoundRect(c, Offset(8f * u, 8f * u), Size(12f * u, 12f * u), CornerRadius(3f * u), style = st)

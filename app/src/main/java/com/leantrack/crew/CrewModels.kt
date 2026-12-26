@@ -12,7 +12,10 @@ data class CrewTelemetryPacket(
     val bearing: Float? = null,
     val speedKmh: Int = 0,
     val leanDeg: Float = 0f,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val pinLat: Double? = null,
+    val pinLon: Double? = null,
+    val pinAtMs: Long = 0L
 )
 
 /** Realtime presence payload tracked while a rider is connected to a room. */
@@ -41,7 +44,10 @@ data class CrewRider(
     val speedKmh: Int = 0,
     val leanDeg: Float = 0f,
     val lastSeenMs: Long = System.currentTimeMillis(),
-    val isSelf: Boolean = false
+    val isSelf: Boolean = false,
+    val pinLat: Double? = null,
+    val pinLon: Double? = null,
+    val pinAtMs: Long = 0L
 )
 
 data class CrewUiState(
