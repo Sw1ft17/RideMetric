@@ -24,14 +24,24 @@ jobs:
       - name: Unpack ZIP
         shell: bash
         run: |
-          if [ -f LeanTrack.zip ]; then
-            unzip -o LeanTrack.zip -x ".github/*"
-            rm -f LeanTrack.zip AndroidManifest.xml HistoryScreens.kt MapTiles.kt build-log.txt debug.p12
+          if [ -f LeanTrack.zip ] && [ -f LeanTrackTest.zip ]; then
+            echo "::error::Both LeanTrack.zip and LeanTrackTest.zip are in the repo. Delete one."
+            exit 1
+          fi
+          ZIP=""
+          if [ -f LeanTrackTest.zip ]; then
+            ZIP=LeanTrackTest.zip
+          elif [ -f LeanTrack.zip ]; then
+            ZIP=LeanTrack.zip
+          fi
+          if [ -n "$ZIP" ]; then
+            unzip -o "$ZIP" -x ".github/*"
+            rm -f "$ZIP" AndroidManifest.xml HistoryScreens.kt MapTiles.kt build-log.txt debug.p12
             git config user.name github-actions
             git config user.email github-actions@github.com
             git add -A
             if ! git diff --cached --quiet; then
-              git commit -m "Unpack LeanTrack.zip [skip ci]"
+              git commit -m "Unpack $ZIP [skip ci]"
               git push || echo "Warning: could not push unpacked files back to main; continuing build."
             fi
           fi
@@ -47,7 +57,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2; do
-            if gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-log.txt; then
+            if gradle assembleDebug assembleRelease --continue --no-daemon --stacktrace 2>&1 | tee build-log.txt; then
               exit 0
             fi
             if [ "$attempt" -eq 1 ] && grep -q "Received status code 429" build-log.txt; then
@@ -64,9 +74,17 @@ jobs:
           name: build-log
           path: build-log.txt
           if-no-files-found: ignore
-      - name: Upload APK
-        if: success()
+      - name: Upload release APK
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: LeanTrack-apk
+          name: LeanTrack-release-apk
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: LeanTrack-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: ignore
