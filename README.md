@@ -2,7 +2,13 @@
 
 Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on the bars, calibrate, and ride: RideMetric shows real-time lean angle, GPS speed, estimated G-force load, and a live map, then records rides for route and telemetry review.
 
-> **Status: Alpha (`v0.0.2`).** Lean angle and GPS-derived G estimates are experimental and have not yet been fully validated at speed. Do not operate RideMetric while riding.
+> **Status: Alpha (`v0.0.3`).** Lean angle and GPS-derived G estimates are experimental and have not yet been fully validated at speed. Do not operate RideMetric while riding.
+
+## New in 0.0.3
+
+- LeanTrack is now **RideMetric**, with a new logo
+- **Ride Activity sharing** has a fourth *Top Speed Hero* layout, start and finish icons on the route, a Max lean on/off toggle, and orange as the default route color
+- Tidier dashboard, grouped Settings screen, and an animated transition into sharing
 
 ## Features
 
@@ -14,6 +20,8 @@ Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on
 - **Crew Up (optional multiplayer)** via Supabase Realtime Broadcast & Presence: host or join a 6-character room code to see riders live on the map with speed and lean
 - **Ride recording & history**: manual start/stop plus automatic start above `15 km/h` and stop after 3 minutes stopped, personal-best badges, and clean ride summaries
 - **Ride Detail telemetry**: grouped stats card, scrollable layout, side-by-side Speed / Lean / GPS G chart with timeline scrubber, compact G-G reticle, and interactive route map (`LEAN` or `SPEED` heat modes) with peak markers
+- **Ride Activity sharing**: 1080×1920 (9:16) story images with four layouts (Route, Map, Max Lean Hero, Top Speed Hero); route in Orange, Speed gradient, White or Black; optional Max lean and Shadow (off by default); save, copy or share as PNG
+- **Elevation profile and CSV export**: ascent, descent and elevation range per ride, plus telemetry CSV sharing
 - **On-device diagnostics**: view and copy live Crew Up, GPS, and error logs from Settings or Crew Up
 
 ## How telemetry is measured
@@ -47,7 +55,11 @@ Solo mode works normally without any secrets configured.
 - Lean accuracy and GPS-derived G estimates still need real-world validation at speed
 - Auto-start and auto-stop run while the app is open
 - Metric units only for now
-- No GPX/CSV ride export yet
+- No GPX export yet
+
+## Upgrading from LeanTrack
+
+The app ID is still `com.leantrack`, so an APK signed with the same key installs over the old app and keeps your rides. Newly saved share images go to `Pictures/RideMetric`.
 
 ## Credits
 
