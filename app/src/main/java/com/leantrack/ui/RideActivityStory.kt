@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -15,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.leantrack.ride.Ride
+import com.leantrack.ride.RidePoint
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,206 +25,337 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-enum class RideStoryLayout {
-    ROUTE_FOCUS,
-    STATS_FOCUS,
-    MINIMAL,
-    CINEMATIC
+/** Share card layout matching the mockup carousel. */
+enum class StoryLayout {
+    /** Gradient route dominant, 4 compact stats along the bottom. */
+    ROUTE,
+    /** Dark map-style panel with 6-stat grid. */
+    MAP,
+    /** Big hero metric (max lean) + route + secondary row. */
+    HERO_LEAN
 }
 
-/** 9:16 transparent (or soft dark) PNG story card. No charts, no map frame border. */
-fun createRideActivityStory(
-    ride: Ride,
-    layout: RideStoryLayout = RideStoryLayout.ROUTE_FOCUS,
-    background: Bitmap? = null
-): Bitmap {
-    val w = 1080
-    val h = 1920
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+enum class RouteColorMode {
+    GRADIENT,   // speed-based blue→red
+    WHITE,
+    BLACK,
+    ORANGE
+}
+
+data class StoryOptions(
+    val layout: StoryLayout = StoryLayout.ROUTE,
+    val colorMode: RouteColorMode = RouteColorMode.GRADIENT,
+    val transparent: Boolean = true,
+    val shadow: Boolean = true,
+    val background: Bitmap? = null
+)
+
+private const val W = 1080
+private const val H = 1920
+
+/** High-res 9:16 story card. Transparent by default for Instagram Stories. */
+fun createRideActivityStory(ride: Ride, options: StoryOptions = StoryOptions()): Bitmap {
+    val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
 
-    val orange = android.graphics.Color.rgb(255, 85, 20)
-    val white = android.graphics.Color.WHITE
-    val muted = android.graphics.Color.rgb(190, 195, 204)
-    val green = android.graphics.Color.rgb(70, 235, 125)
-
-    fun paint(color: Int, size: Float, bold: Boolean = false, stroke: Float = 0f) =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            textSize = size
-            typeface = if (bold)
-                android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
-            else
-                android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            strokeWidth = stroke
-            style = if (stroke > 0f) Paint.Style.STROKE else Paint.Style.FILL
-        }
-
-    // Optional photo / map background (scaled & cropped to 9:16)
-    if (background != null) {
-        val srcW = background.width.toFloat()
-        val srcH = background.height.toFloat()
-        val scale = max(w / srcW, h / srcH)
-        val scaledW = srcW * scale
-        val scaledH = srcH * scale
-        val left = (w - scaledW) / 2f
-        val top = (h - scaledH) / 2f
-        c.drawBitmap(background, null, RectF(left, top, left + scaledW, top + scaledH), null)
-        // Dark vignette so white text stays readable
-        val vig = Paint().apply {
-            shader = RadialGradient(
-                w / 2f, h / 2f, h * 0.75f,
-                intArrayOf(0x00000000, 0x99000000.toInt()),
-                floatArrayOf(0.45f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vig)
-    } else if (layout == RideStoryLayout.CINEMATIC) {
-        // Soft dark cinematic base (still usable as Stories background)
-        val base = Paint().apply {
-            shader = LinearGradient(
-                0f, 0f, 0f, h.toFloat(),
-                intArrayOf(0xCC0C0C0E.toInt(), 0xE00C0C0E.toInt(), 0xF20C0C0E.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), base)
+    // Background
+    if (options.background != null) {
+        drawScaledBackground(c, options.background)
+        drawVignette(c)
+    } else if (!options.transparent) {
+        c.drawColor(android.graphics.Color.rgb(10, 10, 12))
     }
-    // else: fully transparent for ROUTE / STATS / MINIMAL
+    // else fully transparent
 
-    // ── Header ──────────────────────────────────────────────────────────────
-    c.drawText("LEANTRACK", 72f, 110f, paint(orange, 36f, true))
-    c.drawText("RIDE ACTIVITY", 72f, 175f, paint(white, 52f, true))
-    val date = SimpleDateFormat("EEE, d MMM yyyy  ·  HH:mm", Locale.getDefault())
-        .format(Date(ride.summary.id))
-    c.drawText(date, 72f, 225f, paint(muted, 26f))
-
-    // ── Route area (layout-dependent) ───────────────────────────────────────
-    val routeRect = when (layout) {
-        RideStoryLayout.ROUTE_FOCUS -> RectF(48f, 270f, 1032f, 1180f)
-        RideStoryLayout.STATS_FOCUS -> RectF(160f, 620f, 920f, 1100f)
-        RideStoryLayout.MINIMAL     -> RectF(110f, 380f, 970f, 1020f)
-        RideStoryLayout.CINEMATIC   -> RectF(60f, 300f, 1020f, 1240f)
+    when (options.layout) {
+        StoryLayout.ROUTE -> drawRouteLayout(c, ride, options)
+        StoryLayout.MAP -> drawMapLayout(c, ride, options)
+        StoryLayout.HERO_LEAN -> drawHeroLeanLayout(c, ride, options)
     }
-
-    val pts = ride.points
-    if (pts.isNotEmpty()) {
-        val lat0 = pts.map { it.lat }.average()
-        val kx = cos(Math.toRadians(lat0)) * 111320.0
-        val xs = pts.map { (it.lon - pts.first().lon) * kx }
-        val ys = pts.map { -(it.lat - pts.first().lat) * 110540.0 }
-        val minX = xs.minOrNull() ?: 0.0
-        val maxX = xs.maxOrNull() ?: 1.0
-        val minY = ys.minOrNull() ?: 0.0
-        val maxY = ys.maxOrNull() ?: 1.0
-        val sx = max(maxX - minX, 25.0)
-        val sy = max(maxY - minY, 25.0)
-        val pad = 90.0
-        val scale = min(
-            (routeRect.width() - pad) / sx,
-            (routeRect.height() - pad) / sy
-        )
-        val ox = routeRect.left + (routeRect.width() - sx * scale) / 2.0 - minX * scale
-        val oy = routeRect.top + (routeRect.height() - sy * scale) / 2.0 - minY * scale
-
-        val path = Path()
-        pts.forEachIndexed { i, _ ->
-            val x = (xs[i] * scale + ox).toFloat()
-            val y = (ys[i] * scale + oy).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-
-        val strokeW = when (layout) {
-            RideStoryLayout.MINIMAL -> 10f
-            RideStoryLayout.CINEMATIC -> 14f
-            else -> 12f
-        }
-        val routePaint = paint(orange, 1f, true, strokeW).apply {
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            setShadowLayer(18f, 0f, 0f, android.graphics.Color.argb(160, 255, 85, 20))
-        }
-        c.drawPath(path, routePaint)
-
-        // Start marker
-        val startX = (xs.first() * scale + ox).toFloat()
-        val startY = (ys.first() * scale + oy).toFloat()
-        c.drawCircle(startX, startY, 22f, paint(green, 1f))
-        c.drawCircle(startX, startY, 22f, paint(white, 1f, false, 4f))
-
-        // Checkered finish flag
-        val endX = (xs.last() * scale + ox).toFloat()
-        val endY = (ys.last() * scale + oy).toFloat()
-        c.drawLine(endX, endY - 48f, endX, endY + 36f, paint(white, 1f, false, 5f))
-        val flag = RectF(endX, endY - 48f, endX + 56f, endY - 8f)
-        c.drawRect(flag, paint(white, 1f))
-        for (r in 0..1) for (col in 0..2) {
-            if ((r + col) % 2 == 0) {
-                c.drawRect(
-                    flag.left + col * 18.67f,
-                    flag.top + r * 20f,
-                    flag.left + (col + 1) * 18.67f,
-                    flag.top + (r + 1) * 20f,
-                    paint(android.graphics.Color.BLACK, 1f)
-                )
-            }
-        }
-    }
-
-    // ── Stats ───────────────────────────────────────────────────────────────
-    val s = ride.summary
-    val rows = listOf(
-        "DISTANCE" to String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
-        "DURATION" to formatClock(s.durationMs),
-        "TOP SPEED" to "${s.topKmh.toInt()} km/h",
-        "AVG SPEED" to "${s.avgKmh.toInt()} km/h",
-        "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°",
-        "LEFT / RIGHT" to "${s.maxLeftDeg.toInt()}°  /  ${s.maxRightDeg.toInt()}°"
-    )
-
-    // topY, step, labelSize, valueSize, leftX, rightX
-    val cfg = when (layout) {
-        RideStoryLayout.ROUTE_FOCUS -> floatArrayOf(1280f, 78f, 24f, 34f, 72f, 1008f)
-        RideStoryLayout.STATS_FOCUS -> floatArrayOf(1180f, 95f, 28f, 46f, 90f, 990f)
-        RideStoryLayout.MINIMAL     -> floatArrayOf(1180f, 88f, 23f, 32f, 100f, 980f)
-        RideStoryLayout.CINEMATIC   -> floatArrayOf(1320f, 72f, 23f, 34f, 72f, 1008f)
-    }
-    val topY = cfg[0]
-    val step = cfg[1]
-    val labelSize = cfg[2]
-    val valueSize = cfg[3]
-    val leftX = cfg[4]
-    val rightX = cfg[5]
-
-    rows.forEachIndexed { i, (label, value) ->
-        val y = topY + i * step
-        c.drawText(label, leftX, y, paint(muted, labelSize, true))
-        val valuePaint = paint(white, valueSize, true).apply { textAlign = Paint.Align.RIGHT }
-        c.drawText(value, rightX, y, valuePaint)
-        // Subtle separator (skip on minimal & last row)
-        if (layout != RideStoryLayout.MINIMAL && i < rows.lastIndex) {
-            c.drawLine(
-                leftX, y + 22f, rightX, y + 22f,
-                paint(white, 1f, false, 1f).apply { alpha = 38 }
-            )
-        }
-    }
-
-    // Tagline
-    c.drawText("RIDE YOUR LINE.", 72f, 1865f, paint(orange, 28f, true))
-
     return bmp
 }
 
-fun saveRideActivityStory(
-    context: Context,
-    ride: Ride,
-    layout: RideStoryLayout = RideStoryLayout.ROUTE_FOCUS,
-    background: Bitmap? = null
-): Uri? {
-    val bitmap = createRideActivityStory(ride, layout, background)
+// ── Layouts ──────────────────────────────────────────────────────────────────
+
+private fun drawRouteLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
+    val s = ride.summary
+    // Large centered route
+    drawGradientRoute(c, ride.points, RectF(80f, 220f, 1000f, 1280f), opt, stroke = 16f)
+
+    // Bottom stats row
+    val labels = listOf("DISTANCE", "TOP SPEED", "MAX LEAN", "DURATION")
+    val values = listOf(
+        String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
+        "${s.topKmh.toInt()} km/h",
+        "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°",
+        formatClock(s.durationMs)
+    )
+    val colW = 240f
+    val startX = 90f
+    val yLabel = 1480f
+    val yValue = 1555f
+    labels.forEachIndexed { i, label ->
+        val x = startX + i * colW
+        c.drawText(label, x, yLabel, paint(0xFF9AA0A8.toInt(), 22f, true))
+        c.drawText(values[i], x, yValue, paint(android.graphics.Color.WHITE, 36f, true))
+    }
+
+    // Brand
+    c.drawText("LEANTRACK", W / 2f, 1720f, paint(0xFFB0B4BC.toInt(), 28f, true).apply {
+        textAlign = Paint.Align.CENTER
+    })
+}
+
+private fun drawMapLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
+    val s = ride.summary
+    val card = RectF(72f, 180f, 1008f, 1680f)
+
+    // Dark panel (map-like)
+    val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(if (opt.transparent) 200 else 255, 22, 24, 28)
+    }
+    c.drawRoundRect(card, 36f, 36f, panel)
+
+    // Subtle grid / contour feel
+    val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(28, 255, 255, 255)
+        strokeWidth = 1.5f
+        style = Paint.Style.STROKE
+    }
+    for (i in 1..8) {
+        val y = card.top + i * (card.height() * 0.45f / 9f)
+        c.drawLine(card.left + 24f, y, card.right - 24f, y, grid)
+    }
+
+    // Route in upper portion of card
+    drawGradientRoute(c, ride.points, RectF(120f, 220f, 960f, 980f), opt, stroke = 14f)
+
+    // Stats grid
+    val stats = listOf(
+        "DISTANCE" to String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
+        "DURATION" to formatClock(s.durationMs),
+        "AVG SPEED" to "${s.avgKmh.toInt()} km/h",
+        "TOP SPEED" to "${s.topKmh.toInt()} km/h",
+        "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°",
+        "L / R" to "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°"
+    )
+    val col = 2
+    val cellW = (card.width() - 80f) / col
+    val baseY = 1080f
+    stats.forEachIndexed { i, (label, value) ->
+        val cx = card.left + 48f + (i % col) * cellW
+        val cy = baseY + (i / col) * 120f
+        c.drawText(label, cx, cy, paint(0xFF8A9098.toInt(), 22f, true))
+        c.drawText(value, cx, cy + 48f, paint(android.graphics.Color.WHITE, 38f, true))
+    }
+
+    // Footer
+    c.drawText("LEANTRACK", card.left + 48f, 1600f, paint(0xFFB0B4BC.toInt(), 26f, true))
+    val date = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(s.id)).uppercase(Locale.US)
+    c.drawText(date, card.right - 48f, 1600f, paint(0xFF8A9098.toInt(), 24f).apply {
+        textAlign = Paint.Align.RIGHT
+    })
+}
+
+private fun drawHeroLeanLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
+    val s = ride.summary
+    val maxLean = max(s.maxLeftDeg, s.maxRightDeg).toInt()
+
+    // Big hero number on the left
+    c.drawText("MAX LEAN", 80f, 420f, paint(0xFF9AA0A8.toInt(), 28f, true))
+    c.drawText("${maxLean}°", 80f, 620f, paint(android.graphics.Color.WHITE, 160f, true))
+
+    // Route on the right half
+    drawGradientRoute(c, ride.points, RectF(480f, 200f, 1020f, 1100f), opt, stroke = 14f)
+
+    // Secondary stats row
+    val labels = listOf("L / R", "TOP SPEED", "DISTANCE", "DURATION")
+    val values = listOf(
+        "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°",
+        "${s.topKmh.toInt()} km/h",
+        String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
+        formatClock(s.durationMs)
+    )
+    val colW = 240f
+    val startX = 80f
+    labels.forEachIndexed { i, label ->
+        val x = startX + i * colW
+        c.drawText(label, x, 1320f, paint(0xFF9AA0A8.toInt(), 22f, true))
+        c.drawText(values[i], x, 1395f, paint(android.graphics.Color.WHITE, 34f, true))
+    }
+
+    c.drawText("LEANTRACK", 80f, 1680f, paint(0xFFB0B4BC.toInt(), 28f, true))
+}
+
+// ── Route drawing ────────────────────────────────────────────────────────────
+
+private fun drawGradientRoute(
+    c: Canvas,
+    points: List<RidePoint>,
+    rect: RectF,
+    opt: StoryOptions,
+    stroke: Float
+) {
+    if (points.isEmpty()) return
+
+    val lat0 = points.map { it.lat }.average()
+    val kx = cos(Math.toRadians(lat0)) * 111320.0
+    val xs = points.map { (it.lon - points.first().lon) * kx }
+    val ys = points.map { -(it.lat - points.first().lat) * 110540.0 }
+    val minX = xs.minOrNull() ?: 0.0
+    val maxX = xs.maxOrNull() ?: 1.0
+    val minY = ys.minOrNull() ?: 0.0
+    val maxY = ys.maxOrNull() ?: 1.0
+    val sx = max(maxX - minX, 20.0)
+    val sy = max(maxY - minY, 20.0)
+    val pad = 100.0
+    val scale = min((rect.width() - pad) / sx, (rect.height() - pad) / sy)
+    val ox = rect.left + (rect.width() - sx * scale) / 2.0 - minX * scale
+    val oy = rect.top + (rect.height() - sy * scale) / 2.0 - minY * scale
+
+    fun pt(i: Int): Pair<Float, Float> {
+        val x = (xs[i] * scale + ox).toFloat()
+        val y = (ys[i] * scale + oy).toFloat()
+        return x to y
+    }
+
+    val speeds = points.map { it.kmh }
+    val minSpd = speeds.minOrNull() ?: 0f
+    val maxSpd = max(speeds.maxOrNull() ?: 1f, minSpd + 1f)
+
+    // Shadow pass
+    if (opt.shadow) {
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke + 6f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = android.graphics.Color.argb(90, 0, 0, 0)
+            setShadowLayer(24f, 0f, 8f, android.graphics.Color.argb(120, 0, 0, 0))
+        }
+        val path = Path()
+        points.indices.forEach { i ->
+            val (x, y) = pt(i)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        c.drawPath(path, shadowPaint)
+    }
+
+    // Colored segments
+    for (i in 0 until points.lastIndex) {
+        val (x0, y0) = pt(i)
+        val (x1, y1) = pt(i + 1)
+        val color = when (opt.colorMode) {
+            RouteColorMode.WHITE -> android.graphics.Color.WHITE
+            RouteColorMode.BLACK -> android.graphics.Color.rgb(30, 30, 32)
+            RouteColorMode.ORANGE -> android.graphics.Color.rgb(255, 85, 20)
+            RouteColorMode.GRADIENT -> speedColor((speeds[i] + speeds[i + 1]) / 2f, minSpd, maxSpd)
+        }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = color
+        }
+        c.drawLine(x0, y0, x1, y1, p)
+    }
+
+    // Start / end dots
+    val (sx0, sy0) = pt(0)
+    val (ex, ey) = pt(points.lastIndex)
+    val startColor = when (opt.colorMode) {
+        RouteColorMode.GRADIENT -> speedColor(speeds.first(), minSpd, maxSpd)
+        RouteColorMode.WHITE -> android.graphics.Color.WHITE
+        RouteColorMode.BLACK -> android.graphics.Color.rgb(80, 80, 90)
+        RouteColorMode.ORANGE -> android.graphics.Color.rgb(255, 85, 20)
+    }
+    val endColor = when (opt.colorMode) {
+        RouteColorMode.GRADIENT -> speedColor(speeds.last(), minSpd, maxSpd)
+        else -> startColor
+    }
+    c.drawCircle(sx0, sy0, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = startColor })
+    c.drawCircle(sx0, sy0, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.WHITE
+    })
+    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = endColor })
+    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.WHITE
+    })
+}
+
+/** Blue (slow) → cyan → yellow → orange → red (fast). */
+private fun speedColor(kmh: Float, min: Float, max: Float): Int {
+    val t = ((kmh - min) / (max - min)).coerceIn(0f, 1f)
+    val stops = listOf(
+        0.00f to android.graphics.Color.rgb(56, 189, 248),   // sky
+        0.25f to android.graphics.Color.rgb(34, 211, 238),   // cyan
+        0.50f to android.graphics.Color.rgb(250, 204, 21),   // yellow
+        0.75f to android.graphics.Color.rgb(251, 146, 60),   // orange
+        1.00f to android.graphics.Color.rgb(239, 68, 68)     // red
+    )
+    for (i in 0 until stops.lastIndex) {
+        val (t0, c0) = stops[i]
+        val (t1, c1) = stops[i + 1]
+        if (t <= t1) {
+            val u = if (t1 > t0) (t - t0) / (t1 - t0) else 0f
+            return lerpColor(c0, c1, u)
+        }
+    }
+    return stops.last().second
+}
+
+private fun lerpColor(a: Int, b: Int, t: Float): Int {
+    val ar = android.graphics.Color.red(a)
+    val ag = android.graphics.Color.green(a)
+    val ab = android.graphics.Color.blue(a)
+    val br = android.graphics.Color.red(b)
+    val bg = android.graphics.Color.green(b)
+    val bb = android.graphics.Color.blue(b)
+    return android.graphics.Color.rgb(
+        (ar + (br - ar) * t).toInt(),
+        (ag + (bg - ag) * t).toInt(),
+        (ab + (bb - ab) * t).toInt()
+    )
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+private fun paint(color: Int, size: Float, bold: Boolean = false) =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        textSize = size
+        typeface = if (bold)
+            android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+        else
+            android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+    }
+
+private fun drawScaledBackground(c: Canvas, bg: Bitmap) {
+    val srcW = bg.width.toFloat()
+    val srcH = bg.height.toFloat()
+    val scale = max(W / srcW, H / srcH)
+    val sw = srcW * scale
+    val sh = srcH * scale
+    val left = (W - sw) / 2f
+    val top = (H - sh) / 2f
+    c.drawBitmap(bg, null, RectF(left, top, left + sw, top + sh), null)
+}
+
+private fun drawVignette(c: Canvas) {
+    val p = Paint().apply {
+        shader = RadialGradient(
+            W / 2f, H / 2f, H * 0.7f,
+            intArrayOf(0x00000000, 0xAA000000.toInt()),
+            floatArrayOf(0.4f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), p)
+}
+
+fun saveRideActivityStory(context: Context, ride: Ride, options: StoryOptions): Uri? {
+    val bitmap = createRideActivityStory(ride, options)
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "LeanTrack_RideActivity_${ride.summary.id}.png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -245,4 +379,37 @@ fun shareRideActivityStory(context: Context, uri: Uri) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "Share Ride Activity"))
+}
+
+/** Copy PNG to clipboard (Android 13+ uses system visual clipboard). */
+fun copyRideActivityToClipboard(context: Context, ride: Ride, options: StoryOptions): Boolean {
+    val bitmap = createRideActivityStory(ride, options)
+    return try {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "LeanTrack_clipboard_${ride.summary.id}.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LeanTrack")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return false
+        context.contentResolver.openOutputStream(uri)?.use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+        }
+        val clip = android.content.ClipData.newUri(context.contentResolver, "LeanTrack Ride", uri)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(clip)
+        true
+    } catch (_: Exception) {
+        false
+    } finally {
+        bitmap.recycle()
+    }
 }

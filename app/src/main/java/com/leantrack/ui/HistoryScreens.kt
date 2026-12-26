@@ -144,32 +144,6 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier, pb
     }
 }
 
-@Composable
-private fun LayoutChoice(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            if (selected) "●" else "○",
-            color = if (selected) LeanTrackColors.ApexOrangeRed else LeanTrackColors.UnitLabel,
-            fontSize = 16.sp,
-            modifier = Modifier.width(28.dp)
-        )
-        Column {
-            Text(
-                title,
-                color = if (selected) LeanTrackColors.CrispWhite else LeanTrackColors.UnitLabel,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 15.sp
-            )
-            Text(subtitle, color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
-        }
-    }
-}
 
 @Composable
 private fun Header(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
@@ -738,8 +712,12 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     var telemetryIndex by remember(id) { mutableIntStateOf(0) }
     var confirmDelete by remember(id) { mutableStateOf(false) }
     var menuOpen by remember(id) { mutableStateOf(false) }
-    var storyOptions by remember(id) { mutableStateOf(false) }
-    var storyLayout by remember(id) { mutableStateOf(RideStoryLayout.ROUTE_FOCUS) }
+    var showShareOverlay by remember(id) { mutableStateOf(false) }
+
+    if (showShareOverlay && ride != null) {
+        ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false })
+        return
+    }
 
     Column(
         Modifier
@@ -783,51 +761,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     Text("RIDE ACTIVITY", color = LeanTrackColors.CrispWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.weight(1f))
                     Text("Share ↗", color = LeanTrackColors.ApexOrangeRed, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { storyOptions = true })
-                }
-                if (storyOptions) {
-                    AlertDialog(
-                        onDismissRequest = { storyOptions = false },
-                        title = { Text("Ride Activity Story", fontWeight = FontWeight.Bold) },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    "9:16 PNG · real route · start + finish flag · no graphs",
-                                    color = LeanTrackColors.UnitLabel,
-                                    fontSize = 13.sp
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                LayoutChoice("Route Focus", "Large route, stats below", storyLayout == RideStoryLayout.ROUTE_FOCUS) {
-                                    storyLayout = RideStoryLayout.ROUTE_FOCUS
-                                }
-                                LayoutChoice("Stats Focus", "Bold numbers, route secondary", storyLayout == RideStoryLayout.STATS_FOCUS) {
-                                    storyLayout = RideStoryLayout.STATS_FOCUS
-                                }
-                                LayoutChoice("Minimal", "Clean & premium, fewer lines", storyLayout == RideStoryLayout.MINIMAL) {
-                                    storyLayout = RideStoryLayout.MINIMAL
-                                }
-                                LayoutChoice("Cinematic", "Dark motorsport look, strong orange", storyLayout == RideStoryLayout.CINEMATIC) {
-                                    storyLayout = RideStoryLayout.CINEMATIC
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                storyOptions = false
-                                val uri = saveRideActivityStory(ctx, ride, storyLayout)
-                                if (uri != null) android.widget.Toast.makeText(ctx, "Saved to Pictures/LeanTrack", android.widget.Toast.LENGTH_SHORT).show()
-                                else android.widget.Toast.makeText(ctx, "Couldn't save Ride Activity image", android.widget.Toast.LENGTH_SHORT).show()
-                            }) { Text("Save Image", color = LeanTrackColors.ApexOrangeRed, fontWeight = FontWeight.Bold) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = {
-                                storyOptions = false
-                                val uri = saveRideActivityStory(ctx, ride, storyLayout)
-                                if (uri != null) shareRideActivityStory(ctx, uri)
-                                else android.widget.Toast.makeText(ctx, "Couldn't create Ride Activity image", android.widget.Toast.LENGTH_SHORT).show()
-                            }) { Text("Share Image", fontWeight = FontWeight.Bold) }
-                        }
-                    )
+                        modifier = Modifier.clickable { showShareOverlay = true })
                 }
                 Row(Modifier.fillMaxWidth()) {
                     Stat("TOP SPEED", "${s.topKmh.roundToInt()} km/h", Modifier.weight(1.25f), showPb && best.holdsTop(s))
