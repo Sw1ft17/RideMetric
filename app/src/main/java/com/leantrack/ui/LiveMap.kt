@@ -370,8 +370,11 @@ internal fun LiveMap(
                 }
             }
         }.pointerInput(Unit) {
+            var lastPinchAt = 0L
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val first = awaitFirstDown(requireUnconsumed = false)
+                // Between quick pinches one finger lands early; that is not a drag.
+                val justPinched = first.uptimeMillis - lastPinchAt < 350L
                 // Once a second finger lands, this gesture never drags: a lifting pinch used to drift the map.
                 var pinched = false
                 var dragged = Offset.Zero
@@ -383,6 +386,7 @@ internal fun LiveMap(
                         val f = fixNow ?: continue
                         if (down >= 2) {
                             pinched = true
+                            lastPinchAt = event.changes.first().uptimeMillis
                             state.touching = true
                             val old = state.manualZoom ?: autoNow
                             val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
@@ -400,10 +404,12 @@ internal fun LiveMap(
                             val nextRot = normalizeHeadingDeg(state.rotationDeg + turn)
                             // Gentle magnetic snap within 2° of North-up when twisting back.
                             state.rotationDeg = if (abs(nextRot) < 2f && abs(turn) < 2.5f) 0f else nextRot
-                        } else if (!pinched) {
+                        } else if (!pinched && !justPinched) {
                             val move = event.calculatePan()
                             dragged += move
-                            if (dragged.getDistance() > viewConfiguration.touchSlop) {
+                            val held = event.changes.first().uptimeMillis - first.uptimeMillis
+                            // Give a second finger 120 ms to arrive before treating this as a drag.
+                            if (held >= 120L && dragged.getDistance() > viewConfiguration.touchSlop) {
                                 state.touching = true
                                 if (state.free == null) state.free = f
                                 state.pan += move

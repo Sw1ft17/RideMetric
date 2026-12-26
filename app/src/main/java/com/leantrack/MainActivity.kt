@@ -463,7 +463,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
-                                Modifier.fillMaxHeight().padding(horizontal = 13.dp),
+                                Modifier.fillMaxHeight().animateContentSize(tween(400, easing = FastOutSlowInEasing)).padding(horizontal = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
