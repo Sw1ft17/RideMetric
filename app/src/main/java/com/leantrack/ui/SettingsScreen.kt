@@ -7,6 +7,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +40,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,75 +71,117 @@ fun SettingsScreen(
     val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground).ambientGlow()
-            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", Modifier.clickable(onClick = onBack).padding(end = 18.dp), color = LeanTrackColors.CrispWhite, fontSize = 34.sp)
-            Text("SETTINGS", color = LeanTrackColors.CrispWhite, fontSize = 20.sp)
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).glass(CircleShape).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) { Text("‹", color = LeanTrackColors.CrispWhite, fontSize = 30.sp) }
+            Spacer(Modifier.width(16.dp))
+            Text("Settings", color = LeanTrackColors.CrispWhite, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
-        Text("LIVE HUD", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
-        SettingRow("Lean angle meter", "Show the live lean gauge and lean readout", showLean, onShowLean)
-        SettingRow("Speedometer", "Show the live GPS speed panel", showSpeed, onShowSpeed)
-        Text("MAP & HISTORY", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
-        SettingRow("Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
-        SettingRow("Recent live trail", "Show a short trail behind you; clears after 3 minutes stopped", liveTrail, onLiveTrail)
-        Text("APPEARANCE", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
-        SettingRow("Advanced Textures", "Enable GPU backdrop blur and translucent glass surfaces (Android 12+ blur)", glassUi, onGlassUi)
-        Text("DIAGNOSTICS", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
-        Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable(onClick = onExportDiagnostics)
-                .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Export sensor diagnostics CSV", color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
-                Text("Recent raw accelerometer + gyroscope samples and lean estimate", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
+        Section("LIVE HUD") {
+            SettingRow(Glyph.LEAN, "Lean angle meter", "Live lean gauge and readout", showLean, onShowLean)
+            Line()
+            SettingRow(Glyph.SPEED, "Speedometer", "Live GPS speed", showSpeed, onShowSpeed)
+        }
+        Section("MAP & HISTORY") {
+            SettingRow(Glyph.HEAT, "Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
+            Line()
+            SettingRow(Glyph.TRAIL, "Recent live trail", "Short trail behind you; clears after 3 minutes stopped", liveTrail, onLiveTrail)
+        }
+        Section("APPEARANCE") {
+            SettingRow(Glyph.GLASS, "Advanced textures", "Backdrop blur and glass surfaces (Android 12+ blur)", glassUi, onGlassUi)
+        }
+        Section("DIAGNOSTICS") {
+            LinkRow(Glyph.EXPORT, "Export sensor diagnostics", "Raw motion samples and lean estimate (CSV)", onExportDiagnostics)
+            Line()
+            LinkRow(Glyph.LOGS, "App logs", "Crew Up, GPS and error logs", onOpenLogs)
+        }
+        Section("ABOUT") {
+            LinkRow(Glyph.LINK, "GitHub repository", "RideMetric v${BuildConfig.VERSION_NAME}") {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Sw1ft17/LeanTrack")))
             }
-            Text("⇧", color = LeanTrackColors.UnitLabel, fontSize = 22.sp)
         }
-        Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable(onClick = onOpenLogs)
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("App logs", color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
-                Text("View and copy live Crew Up, GPS, and error logs", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
-            }
-            Text("›", color = LeanTrackColors.UnitLabel, fontSize = 22.sp)
+        Text(
+            "Built with Kotlin, Jetpack Compose, Supabase Realtime, Android GPS/sensor APIs, and CARTO / OpenStreetMap map tiles. Preferences are saved on this device.",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = LeanTrackColors.UnitLabel, fontSize = 12.sp
+        )
+    }
+}
+
+private enum class Glyph { LEAN, SPEED, HEAT, TRAIL, GLASS, EXPORT, LOGS, LINK }
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, Modifier.padding(start = 16.dp, top = 12.dp), color = LeanTrackColors.UnitLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1F)), content = content)
+}
+
+@Composable
+private fun Line() = Box(Modifier.fillMaxWidth().padding(start = 54.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+@Composable
+private fun RowBase(glyph: Glyph, title: String, subtitle: String, modifier: Modifier, trailing: @Composable () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(glyph)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
+            Text(subtitle, color = LeanTrackColors.UnitLabel, fontSize = 12.sp, lineHeight = 16.sp)
         }
-        Text("ABOUT LEANTRACK", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
-        Column(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Text("LeanTrack v${BuildConfig.VERSION_NAME}", color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
-            Text("Live lean, speed & G-G motorcycle telemetry", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
-            Text(
-                "GitHub repository ↗",
-                Modifier.clickable {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Sw1ft17/LeanTrack")))
-                },
-                color = LeanTrackColors.CrispWhite, fontSize = 14.sp
-            )
-            Text("Built with Kotlin, Jetpack Compose, Supabase Realtime, Android GPS/sensor APIs, and CARTO / OpenStreetMap map tiles.", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text("LeanTrack preferences are saved on this device.", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
+        trailing()
     }
 }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable { onChecked(!checked) }
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
-            Text(subtitle, color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
+private fun SettingRow(glyph: Glyph, title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    RowBase(glyph, title, subtitle, Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChecked)) {
+        val x by animateDpAsState(if (checked) 22.dp else 2.dp, label = "thumb")
+        val track by animateColorAsState(if (checked) LeanTrackColors.ApexOrangeRed else Color(0xFF3A3A3F), label = "track")
+        Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(track), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.offset(x = x).size(28.dp).clip(CircleShape).background(Color.White))
         }
-        Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun LinkRow(glyph: Glyph, title: String, subtitle: String, onClick: () -> Unit) {
+    RowBase(glyph, title, subtitle, Modifier.clickable(onClick = onClick)) {
+        Text("›", color = LeanTrackColors.UnitLabel, fontSize = 24.sp)
+    }
+}
+
+/** Small white line icons drawn in code, so no icon library is needed. */
+@Composable
+private fun Icon(glyph: Glyph) {
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 22f
+        val c = Color.White
+        val st = Stroke(1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(c, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 1.8f * u, StrokeCap.Round)
+        fun ring(x: Float, y: Float, r: Float) = drawCircle(c, r * u, Offset(x * u, y * u), style = st)
+        when (glyph) {
+            Glyph.LEAN -> { line(3f, 19f, 19f, 19f); line(11f, 19f, 17f, 5f); ring(17f, 4f, 2f) }
+            Glyph.SPEED -> {
+                drawArc(c, 140f, 260f, false, Offset(2f * u, 3f * u), Size(18f * u, 18f * u), style = st)
+                line(11f, 12f, 15f, 8f)
+            }
+            Glyph.HEAT -> { ring(11f, 11f, 9f); ring(11f, 11f, 5f); ring(11f, 11f, 1f) }
+            Glyph.TRAIL -> { line(4f, 18f, 9f, 9f); line(9f, 9f, 13f, 13f); line(13f, 13f, 17f, 6f); ring(18f, 4f, 2f) }
+            Glyph.GLASS -> {
+                drawRoundRect(c, Offset(3f * u, 3f * u), Size(12f * u, 12f * u), CornerRadius(3f * u), style = st)
+                drawRoundRect(c, Offset(8f * u, 8f * u), Size(12f * u, 12f * u), CornerRadius(3f * u), style = st)
+            }
+            Glyph.EXPORT -> { line(11f, 3f, 11f, 14f); line(6f, 8f, 11f, 3f); line(16f, 8f, 11f, 3f); line(4f, 19f, 18f, 19f) }
+            Glyph.LOGS -> { line(4f, 5f, 18f, 5f); line(4f, 11f, 18f, 11f); line(4f, 17f, 13f, 17f) }
+            Glyph.LINK -> { line(6f, 16f, 16f, 6f); line(8f, 6f, 16f, 6f); line(16f, 6f, 16f, 14f) }
+        }
     }
 }

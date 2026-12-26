@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         locations = getSystemService(LocationManager::class.java)
         RideStore.recoverParts(applicationContext, RideRecorder.activeId)
         AppLog.init(applicationContext)
-        AppLog.i("LeanTrack", AppLog.buildHeader())
+        AppLog.i("RideMetric", AppLog.buildHeader())
         CrewManager.init(applicationContext)
         if (savedInstanceState == null) askLocation.launch(permissionsToAsk())
         setContent {
@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                     onOpenLogs = { screen = Screen.Logs },
                                     onExportDiagnostics = {
                                         val csv = engine.diagnosticsCsv()
-                                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "LeanTrack raw sensor diagnostics"); putExtra(Intent.EXTRA_TEXT, csv) }
+                                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "RideMetric raw sensor diagnostics"); putExtra(Intent.EXTRA_TEXT, csv) }
                                         startActivity(Intent.createChooser(send, "Export sensor diagnostics"))
                                     }
                                 )
@@ -247,9 +247,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                 locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 0f, this)
             }
         } catch (e: SecurityException) {
-            AppLog.w("LeanTrack", "Location permission missing while starting updates", e)
+            AppLog.w("RideMetric", "Location permission missing while starting updates", e)
         } catch (e: IllegalArgumentException) {
-            AppLog.w("LeanTrack", "Location provider unavailable", e)
+            AppLog.w("RideMetric", "Location provider unavailable", e)
         }
     }
 

@@ -69,7 +69,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
 
     var colorMode by remember { mutableStateOf(RouteColorMode.ORANGE) }
     var transparent by remember { mutableStateOf(true) }
-    var shadow by remember { mutableStateOf(true) }
+    var shadow by remember { mutableStateOf(false) }
     var showMaxLean by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
 
@@ -219,12 +219,14 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
             ColorChip(
                 selected = colorMode == RouteColorMode.WHITE,
                 color = Color.White,
-                onClick = { colorMode = RouteColorMode.WHITE }
+                onClick = { colorMode = RouteColorMode.WHITE },
+                label = "White"
             )
             ColorChip(
                 selected = colorMode == RouteColorMode.BLACK,
                 color = Color(0xFF2A2A2E),
-                onClick = { colorMode = RouteColorMode.BLACK }
+                onClick = { colorMode = RouteColorMode.BLACK },
+                label = "Black"
             )
         }
 
@@ -285,7 +287,7 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
                     busy = false
                     Toast.makeText(
                         ctx,
-                        if (uri != null) "Saved to Pictures/LeanTrack" else "Save failed",
+                        if (uri != null) "Saved to Pictures/RideMetric" else "Save failed",
                         Toast.LENGTH_SHORT
                     ).show()
                 }

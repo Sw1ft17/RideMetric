@@ -278,7 +278,7 @@ fun CrewScreen(onBack: () -> Unit) {
                         Modifier
                             .clickable {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("LeanTrack Crew Log", AppLog.dump(headerExtra = CrewManager.configSummary())))
+                                cm?.setPrimaryClip(ClipData.newPlainText("RideMetric Crew Log", AppLog.dump(headerExtra = CrewManager.configSummary())))
                                 Toast.makeText(ctx, "Diagnostics copied", Toast.LENGTH_SHORT).show()
                             }
                             .padding(horizontal = 8.dp),

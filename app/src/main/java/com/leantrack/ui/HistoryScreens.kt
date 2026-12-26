@@ -926,7 +926,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                         appendLine("time_ms,latitude,longitude,speed_kmh,lean_deg,longitudinal_g,altitude_m")
                         ride.points.forEach { p -> appendLine("${p.tMs},${p.lat},${p.lon},${p.kmh},${p.lean},${p.longitudinalG},${p.altitudeM}") }
                     }
-                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "LeanTrack ride ${s.id} telemetry CSV"); putExtra(Intent.EXTRA_TEXT, csv) }
+                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "RideMetric ride ${s.id} telemetry CSV"); putExtra(Intent.EXTRA_TEXT, csv) }
                     ctx.startActivity(Intent.createChooser(send, "Export ride telemetry"))
                     }, modifier = Modifier.weight(1f)) { Text("EXPORT RIDE CSV", fontSize = 12.sp) }
             }

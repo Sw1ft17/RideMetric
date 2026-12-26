@@ -103,7 +103,7 @@ object AppLog {
     }
 
     fun buildHeader(extra: String = ""): String = buildString {
-        append("LeanTrack v").append(BuildConfig.VERSION_NAME)
+        append("RideMetric v").append(BuildConfig.VERSION_NAME)
             .append(" (").append(BuildConfig.VERSION_CODE).append(") | ")
             .append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append(" | Android ").append(Build.VERSION.RELEASE)

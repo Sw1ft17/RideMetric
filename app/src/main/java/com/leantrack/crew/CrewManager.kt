@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicLong
  * indefinitely on network or auth stalls.
  */
 object CrewManager {
-    private const val TAG = "LeanTrackCrew"
+    private const val TAG = "RideMetricCrew"
     private const val PREFS_NAME = "leantrack_crew"
     private const val KEY_RIDER_ID = "rider_id"
     private const val KEY_RIDER_NAME = "rider_name"

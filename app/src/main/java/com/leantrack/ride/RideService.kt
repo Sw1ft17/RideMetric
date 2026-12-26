@@ -36,7 +36,7 @@ class RideService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("LeanTrack is recording a ride")
+            .setContentTitle("RideMetric is recording a ride")
             .setContentText("Tap to open")
             .setContentIntent(open)
             .setOngoing(true)
@@ -53,7 +53,7 @@ class RideService : Service() {
         }
         if (wakeLock == null) {
             val power = getSystemService(PowerManager::class.java)
-            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LeanTrack:ride").apply {
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RideMetric:ride").apply {
                 acquire(WAKE_LOCK_MAX_MS)
             }
         }

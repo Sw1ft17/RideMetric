@@ -48,7 +48,7 @@ data class StoryOptions(
     val layout: StoryLayout = StoryLayout.ROUTE,
     val colorMode: RouteColorMode = RouteColorMode.ORANGE,
     val transparent: Boolean = true,
-    val shadow: Boolean = true,
+    val shadow: Boolean = false,
     val background: Bitmap? = null,
     val showMaxLean: Boolean = true
 )
@@ -139,7 +139,7 @@ private fun drawMapLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
     }
 
     // Footer
-    c.drawText("LEANTRACK", card.left + 48f, 1600f, paint(0xFFB0B4BC.toInt(), 26f, true))
+    c.drawText("RIDEMETRIC", card.left + 48f, 1600f, paint(0xFFB0B4BC.toInt(), 26f, true))
     val date = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(s.id)).uppercase(Locale.US)
     c.drawText(date, card.right - 48f, 1600f, paint(0xFF8A9098.toInt(), 24f).apply {
         textAlign = Paint.Align.RIGHT
@@ -169,7 +169,7 @@ private fun drawHeroLeanLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
         "DURATION" to formatClock(s.durationMs)
     )
     drawStatRow(c, stats, 1320f)
-    c.drawText("LEANTRACK", 80f, 1680f, paint(0xFFB0B4BC.toInt(), 28f, true))
+    c.drawText("RIDEMETRIC", 80f, 1680f, paint(0xFFB0B4BC.toInt(), 28f, true))
 }
 
 private fun drawTopSpeedLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
@@ -195,7 +195,7 @@ private fun centered(color: Int, size: Float, bold: Boolean = false) =
     paint(color, size, bold).apply { textAlign = Paint.Align.CENTER }
 
 private fun drawBrand(c: Canvas, y: Float) =
-    c.drawText("LEANTRACK", W / 2f, y, centered(0xFFB0B4BC.toInt(), 28f, true))
+    c.drawText("RIDEMETRIC", W / 2f, y, centered(0xFFB0B4BC.toInt(), 28f, true))
 
 /** Evenly spaced, centered columns, so hiding a stat leaves no gap. */
 private fun drawStatRow(c: Canvas, stats: List<Pair<String, String>>, y: Float) {
@@ -402,10 +402,10 @@ private fun drawVignette(c: Canvas) {
 fun saveRideActivityStory(context: Context, ride: Ride, options: StoryOptions): Uri? {
     val bitmap = createRideActivityStory(ride, options)
     val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "LeanTrack_RideActivity_${ride.summary.id}.png")
+        put(MediaStore.Images.Media.DISPLAY_NAME, "RideMetric_RideActivity_${ride.summary.id}.png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         if (Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LeanTrack")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RideMetric")
         }
     }
     val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -431,10 +431,10 @@ fun copyRideActivityToClipboard(context: Context, ride: Ride, options: StoryOpti
     val bitmap = createRideActivityStory(ride, options)
     return try {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "LeanTrack_clipboard_${ride.summary.id}.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "RideMetric_clipboard_${ride.summary.id}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             if (Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LeanTrack")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RideMetric")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
@@ -448,7 +448,7 @@ fun copyRideActivityToClipboard(context: Context, ride: Ride, options: StoryOpti
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
         }
-        val clip = android.content.ClipData.newUri(context.contentResolver, "LeanTrack Ride", uri)
+        val clip = android.content.ClipData.newUri(context.contentResolver, "RideMetric Ride", uri)
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(clip)
         true

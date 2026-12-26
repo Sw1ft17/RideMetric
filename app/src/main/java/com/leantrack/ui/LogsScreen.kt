@@ -54,7 +54,7 @@ fun LogsScreen(onBack: () -> Unit) {
     var crewOnly by remember { mutableStateOf(false) }
 
     val shown = remember(allLogs, crewOnly) {
-        if (crewOnly) allLogs.filter { it.tag == "LeanTrackCrew" || it.tag == "Crash" }
+        if (crewOnly) allLogs.filter { it.tag == "RideMetricCrew" || it.tag == "Crash" }
         else allLogs
     }
     val listState = rememberLazyListState()
@@ -125,7 +125,7 @@ fun LogsScreen(onBack: () -> Unit) {
                 onClick = {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     val text = AppLog.dump(shown, CrewManager.configSummary())
-                    cm?.setPrimaryClip(ClipData.newPlainText("LeanTrack logs", text))
+                    cm?.setPrimaryClip(ClipData.newPlainText("RideMetric logs", text))
                     Toast.makeText(ctx, "Copied ${shown.size} lines", Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.weight(1f).height(44.dp)

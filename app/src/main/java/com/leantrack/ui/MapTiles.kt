@@ -191,7 +191,7 @@ internal object TileCache {
                     main.post { version.intValue++ }
                 }
             } catch (e: Exception) {
-                android.util.Log.w("LeanTrack", "tile $key failed: $e")
+                android.util.Log.w("RideMetric", "tile $key failed: $e")
                 main.post { failures.intValue++ }
             } finally {
                 synchronized(pending) { pending.remove(key) }
@@ -203,7 +203,7 @@ internal object TileCache {
     private fun download(t: Tile, file: File) {
         file.parentFile?.mkdirs()
         val c = URL(tileUrl(t)).openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "LeanTrack/0.0.2 (com.leantrack; Android; personal ride logger)")
+        c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack; Android; personal ride logger)")
         c.connectTimeout = 8000
         c.readTimeout = 8000
         try {

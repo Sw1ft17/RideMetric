@@ -1,8 +1,8 @@
-# LeanTrack
+# RideMetric
 
-Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on the bars, calibrate, and ride: LeanTrack shows real-time lean angle, GPS speed, estimated G-force load, and a live map, then records rides for route and telemetry review.
+Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on the bars, calibrate, and ride: RideMetric shows real-time lean angle, GPS speed, estimated G-force load, and a live map, then records rides for route and telemetry review.
 
-> **Status: Alpha (`v0.0.2`).** Lean angle and GPS-derived G estimates are experimental and have not yet been fully validated at speed. Do not operate LeanTrack while riding.
+> **Status: Alpha (`v0.0.2`).** Lean angle and GPS-derived G estimates are experimental and have not yet been fully validated at speed. Do not operate RideMetric while riding.
 
 ## Features
 
@@ -24,7 +24,7 @@ Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on
 
 ## Install
 
-LeanTrack is sideloaded. Download the APK from the latest release (or the `LeanTrack-apk` GitHub Actions artifact), allow installs from your browser, and open it. Grant **precise location** and notification permissions when prompted.
+RideMetric is sideloaded. Download the APK from the latest release (or the `RideMetric-apk` GitHub Actions artifact), allow installs from your browser, and open it. Grant **precise location** and notification permissions when prompted.
 
 ## Build from source
 
@@ -36,7 +36,7 @@ LeanTrack is sideloaded. Download the APK from the latest release (or the `LeanT
 
 | Secret | Purpose |
 | --- | --- |
-| `CARTO_KEY` | Enables CARTO dark map tiles. When unset, LeanTrack falls back to darkened OpenStreetMap tiles. |
+| `CARTO_KEY` | Enables CARTO dark map tiles. When unset, RideMetric falls back to darkened OpenStreetMap tiles. |
 | `SUPABASE_URL` | Supabase project URL for Crew Up multiplayer. |
 | `SUPABASE_KEY` | Supabase **anon/publishable** client key only (never `service_role`). See `supabase_crew_setup.sql` for optional Realtime RLS policies. |
 
@@ -55,4 +55,4 @@ Map data © OpenStreetMap contributors. Map tiles © CARTO.
 
 ## Safety
 
-LeanTrack is alpha software and not a safety device. Keep your eyes on the road and review telemetry only after stopping.
+RideMetric is alpha software and not a safety device. Keep your eyes on the road and review telemetry only after stopping.

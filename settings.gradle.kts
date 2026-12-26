@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "LeanTrack"
+rootProject.name = "RideMetric"
 include(":app")
