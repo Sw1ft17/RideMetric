@@ -44,8 +44,8 @@ object RideStore {
             distanceM = s[2].toFloat(),
             topKmh = s[3].toFloat(),
             avgKmh = s[4].toFloat(),
-            maxLeftDeg = s[5].toFloat(),
-            maxRightDeg = s[6].toFloat()
+            maxLeftDeg = s[5].toFloat().coerceAtMost(65f),
+            maxRightDeg = s[6].toFloat().coerceAtMost(65f)
         )
     }
 

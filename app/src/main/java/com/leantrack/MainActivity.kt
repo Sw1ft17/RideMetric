@@ -141,7 +141,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Options.load(applicationContext)
+        Voice.init(applicationContext)
         engine = LeanEngine(getSharedPreferences("lean", MODE_PRIVATE))
         calibrated = engine.calibrated
         showLeanHud = appPrefs.getBoolean("show_lean_hud", true)
@@ -155,8 +156,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         AppLog.i("RideMetric", AppLog.buildHeader())
         com.leantrack.ui.RiderProfile.load(this)
         CrewManager.init(applicationContext)
+        com.leantrack.crew.CrewAlerts.start(applicationContext)
         if (savedInstanceState == null) askLocation.launch(permissionsToAsk())
         setContent {
+            ScreenAwake()
             MaterialTheme(colorScheme = LeanTrackColorScheme) {
                 LaunchedEffect(Unit) {
                     while (true) {
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         },
                         label = "screen"
                     ) { s ->
-                        CompositionLocalProvider(LocalGlassEnabled provides glassUiEnabled) {
+                        CompositionLocalProvider(LocalGlassEnabled provides (glassUiEnabled && !Options.batterySaver)) {
                             when (s) {
                                 Screen.Dashboard -> Dashboard()
                                 Screen.History -> HistoryScreen(

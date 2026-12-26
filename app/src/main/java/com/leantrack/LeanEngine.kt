@@ -99,7 +99,7 @@ class LeanEngine(private val prefs: SharedPreferences) {
         val degrees = lean * (180f / PI.toFloat())
         // A motorcycle lean reading beyond 90 degrees is not a useful riding estimate;
         // constrain the live output so a wrapped/drifting state cannot pollute ride peaks.
-        return degrees.coerceIn(-90f, 90f)
+        return degrees.coerceIn(-65f, 65f) // about the most a MotoGP bike leans
     }
 
     private fun finish() {

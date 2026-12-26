@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.leantrack.Cue
+import com.leantrack.Options
+import com.leantrack.Voice
 import com.leantrack.crew.CrewRider
 import com.leantrack.ui.theme.LeanTrackColors
 import kotlinx.coroutines.Dispatchers
@@ -40,14 +43,29 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
         val lat = pin?.pinLat ?: return@LaunchedEffect
         val lon = pin?.pinLon ?: return@LaunchedEffect
         var last = 0L
+        var arrived = false
+        val spoken = HashSet<Pair<Double, Double>>()
+        state.turns = emptyList()
         while (true) {
             val f = fixNow
             val off = f != null && state.route.none { metersBetween(f.lat, f.lon, it.first, it.second) < 80f }
-            if (f != null && off && SystemClock.elapsedRealtime() - last >= 15_000L) {
+            if (f != null && off && SystemClock.elapsedRealtime() - last >= (if (Options.batterySaver) 60_000L else 15_000L)) {
                 last = SystemClock.elapsedRealtime()
-                fetchRoute(f.lat, f.lon, lat, lon)?.let { state.route = it }
+                fetchRoute(f.lat, f.lon, lat, lon)?.let { state.route = it.first; state.turns = it.second }
             }
-            delay(2000)
+            if (f != null && pin?.isSelf != true) {
+                if (!arrived && metersBetween(f.lat, f.lon, lat, lon) < 40f) {
+                    arrived = true
+                    Voice.say(Cue.ARRIVE, "You have reached the pin")
+                }
+                val turn = state.turns.firstOrNull { it.first !in spoken && metersBetween(f.lat, f.lon, it.first.first, it.first.second) < 200f }
+                if (turn != null) {
+                    spoken.add(turn.first)
+                    val m = metersBetween(f.lat, f.lon, turn.first.first, turn.first.second)
+                    Voice.say(Cue.TURNS, "In ${(m / 10).toInt() * 10} metres, ${turn.second}")
+                }
+            }
+            delay(1000)
         }
     }
 }
@@ -56,15 +74,25 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
 private suspend fun fetchRoute(aLat: Double, aLon: Double, bLat: Double, bLon: Double) =
     withContext(Dispatchers.IO) {
         runCatching {
-            val c = URL("https://router.project-osrm.org/route/v1/driving/$aLon,$aLat;$bLon,$bLat?overview=full&geometries=geojson")
+            val c = URL("https://router.project-osrm.org/route/v1/driving/$aLon,$aLat;$bLon,$bLat?overview=full&geometries=geojson&steps=true")
                 .openConnection() as HttpURLConnection
             c.connectTimeout = 8000
             c.readTimeout = 8000
             c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack)")
             val body = c.inputStream.bufferedReader().use { it.readText() }
-            val pts = JSONObject(body).getJSONArray("routes").getJSONObject(0)
-                .getJSONObject("geometry").getJSONArray("coordinates")
-            List(pts.length()) { pts.getJSONArray(it).getDouble(1) to pts.getJSONArray(it).getDouble(0) }
+            val best = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+            val pts = best.getJSONObject("geometry").getJSONArray("coordinates")
+            val line = List(pts.length()) { pts.getJSONArray(it).getDouble(1) to pts.getJSONArray(it).getDouble(0) }
+            val steps = best.getJSONArray("legs").getJSONObject(0).getJSONArray("steps")
+            val turns = (0 until steps.length()).mapNotNull { i ->
+                val move = steps.getJSONObject(i).getJSONObject("maneuver")
+                val way = move.optString("modifier")
+                if (move.optString("type") in listOf("depart", "arrive") || way == "" || way == "straight") return@mapNotNull null
+                val at = move.getJSONArray("location")
+                val words = if (way == "uturn") "make a U-turn" else if (way.startsWith("slight")) "keep ${way.removePrefix("slight ")}" else "turn $way"
+                (at.getDouble(1) to at.getDouble(0)) to words
+            }
+            line to turns
         }.getOrNull()
     }
 

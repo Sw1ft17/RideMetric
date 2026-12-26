@@ -1,5 +1,12 @@
 package com.leantrack.ui
 
+import com.leantrack.Options
+import com.leantrack.Cue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,6 +96,29 @@ fun SettingsScreen(
         Section("MAP & HISTORY") {
             SettingRow(Glyph.HEAT, "Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
             Line()
+        }
+        var saverNote by remember { mutableStateOf(false) }
+        Section("BATTERY") {
+            SettingRow(Glyph.GLASS, "Battery saver", "Screen can sleep, slower crew updates, no blur", Options.batterySaver) {
+                Options.saveBatterySaver(it)
+                saverNote = it
+            }
+        }
+        if (saverNote) AlertDialog(
+            onDismissRequest = { saverNote = false },
+            confirmButton = { TextButton(onClick = { saverNote = false }) { Text("Got it") } },
+            title = { Text("Battery saver is on") },
+            text = { Text("The screen follows your phone's timeout, except in a crew without a ride recording, so you stay connected.\n\nYour location reaches the crew every 5 seconds, routes refresh less often and blur effects are off.\n\nRide recording keeps running with the screen off.") }
+        )
+        Section("VOICE CUES") {
+            Cue.entries.forEach { cue ->
+                SettingRow(Glyph.LOGS, cue.title, cue.detail, Options.cueOn(cue)) { Options.saveCue(cue, it) }
+                Line()
+            }
+            Text(
+                "Cues play through your phone or helmet intercom and lower your music while speaking. Turn and arrival cues need the live map open.",
+                Modifier.padding(12.dp), color = LeanTrackColors.UnitLabel, fontSize = 12.sp
+            )
         }
         Section("APPEARANCE") {
             SettingRow(Glyph.GLASS, "Advanced textures", "Backdrop blur and glass surfaces (Android 12+ blur)", glassUi, onGlassUi)

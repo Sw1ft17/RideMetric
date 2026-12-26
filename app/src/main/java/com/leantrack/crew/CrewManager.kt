@@ -702,7 +702,7 @@ object CrewManager {
         }
 
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (nowElapsed - lastBroadcastAt < MIN_BROADCAST_INTERVAL_MS) return
+        if (nowElapsed - lastBroadcastAt < (if (com.leantrack.Options.batterySaver) 5000L else MIN_BROADCAST_INTERVAL_MS)) return
         lastBroadcastAt = nowElapsed
 
         if (updatedLocal) publishRiders()

@@ -97,6 +97,9 @@ class LiveMapState {
     /** 0 to 1 as a newly dropped pin falls into place. */
     var pinDrop by mutableFloatStateOf(1f)
 
+    /** Turns along [route]: where, and what to say. */
+    var turns: List<Pair<Pair<Double, Double>, String>> = emptyList()
+
     var route by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
 
     val following: Boolean get() = free == null && manualZoom == null

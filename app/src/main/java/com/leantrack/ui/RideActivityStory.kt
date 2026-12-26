@@ -1,5 +1,7 @@
 package com.leantrack.ui
 
+import com.leantrack.ui.theme.LeanTrackColors
+import androidx.compose.ui.graphics.toArgb
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -295,7 +297,7 @@ private fun drawGradientRoute(
             RouteColorMode.WHITE -> android.graphics.Color.WHITE
             RouteColorMode.BLACK -> android.graphics.Color.rgb(30, 30, 32)
             RouteColorMode.ORANGE -> android.graphics.Color.rgb(255, 85, 20)
-            RouteColorMode.GRADIENT -> speedColor((speeds[i] + speeds[i + 1]) / 2f, minSpd, maxSpd)
+            RouteColorMode.GRADIENT -> speedColor(points[i + 1].kmh)
         }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -355,26 +357,14 @@ private fun drawBlip(c: Canvas, x: Float, y: Float, finish: Boolean) {
     }
 }
 
-/** Blue (slow) → cyan → yellow → orange → red (fast). */
-private fun speedColor(kmh: Float, min: Float, max: Float): Int {
-    val t = ((kmh - min) / (max - min)).coerceIn(0f, 1f)
-    val stops = listOf(
-        0.00f to android.graphics.Color.rgb(56, 189, 248),   // sky
-        0.25f to android.graphics.Color.rgb(34, 211, 238),   // cyan
-        0.50f to android.graphics.Color.rgb(250, 204, 21),   // yellow
-        0.75f to android.graphics.Color.rgb(251, 146, 60),   // orange
-        1.00f to android.graphics.Color.rgb(239, 68, 68)     // red
-    )
-    for (i in 0 until stops.lastIndex) {
-        val (t0, c0) = stops[i]
-        val (t1, c1) = stops[i + 1]
-        if (t <= t1) {
-            val u = if (t1 > t0) (t - t0) / (t1 - t0) else 0f
-            return lerpColor(c0, c1, u)
-        }
-    }
-    return stops.last().second
-}
+/** Same fixed bands and colors as the ride map legend. */
+private fun speedColor(kmh: Float): Int = when {
+    kmh <= 60f -> LeanTrackColors.TelemetryCyan
+    kmh <= 90f -> LeanTrackColors.HeatGreen
+    kmh <= 120f -> LeanTrackColors.SignalAmber
+    kmh <= 150f -> LeanTrackColors.HeatOrange
+    else -> LeanTrackColors.HeatRed
+}.toArgb()
 
 private fun lerpColor(a: Int, b: Int, t: Float): Int {
     val ar = android.graphics.Color.red(a)
