@@ -51,17 +51,35 @@ private val stadiaKey: String = com.leantrack.BuildConfig.STADIA_KEY
 internal val useStadia = stadiaKey.isNotBlank()
 private val useCarto = cartoKey.isNotBlank()
 
-/** Stadia's dark style is grey, so its saved tiles are darkened to sit close to the usual map. */
-private val SavedTone = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            1f, 0f, 0f, 0f, -36f,
-            0f, 1f, 0f, 0f, -36f,
-            0f, 0f, 1f, 0f, -38f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-)
+/** Stadia brightness (first) to the usual map's colour: water, dark highway, land, roads, labels. */
+private val SavedRamp: IntArray = run {
+    val land = 0x0E0D12
+    val road = 0x404659
+    val water = 0x15161C
+    val stops = listOf(0 to water, 34 to water, 41 to road, 44 to road, 49 to land, 53 to land,
+        59 to road, 95 to road, 160 to 0x969CAC, 255 to 0xAFB4C0)
+    IntArray(256) { l ->
+        val hi = stops.indexOfFirst { it.first >= l }.coerceAtLeast(1)
+        val (x0, c0) = stops[hi - 1]
+        val (x1, c1) = stops[hi]
+        val t = (l - x0).toFloat() / (x1 - x0)
+        fun mix(shift: Int) = (((c0 shr shift) and 255) * (1 - t) + ((c1 shr shift) and 255) * t).toInt()
+        (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+}
+
+/** Repaints a saved Stadia tile in the usual map's colours. */
+private fun recolor(src: android.graphics.Bitmap): android.graphics.Bitmap {
+    val w = src.width
+    val h = src.height
+    val px = IntArray(w * h)
+    src.getPixels(px, 0, w, 0, 0, w, h)
+    for (i in px.indices) {
+        val c = px[i]
+        px[i] = SavedRamp[(((c shr 16) and 255) * 77 + ((c shr 8) and 255) * 150 + (c and 255) * 29) shr 8]
+    }
+    return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+}
 
 /** Credit line the tile providers require on the map. */
 internal val MapAttribution = (if (useCarto) "© OpenStreetMap © CARTO" else "© OpenStreetMap contributors") +
@@ -220,7 +238,7 @@ internal object TileCache {
                     file.delete()
                 } else {
                     if (saved) savedKeys.add(key) else savedKeys.remove(key)
-                    memory.put(key, bmp.asImageBitmap())
+                    memory.put(key, (if (saved) recolor(bmp) else bmp).asImageBitmap())
                     arrivals[key] = SystemClock.elapsedRealtime()
                     main.post { version.intValue++ }
                 }
@@ -275,7 +293,7 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
     // CARTO's raster basemap can't be restyled feature-by-feature; apply a restrained cool grade.
     // Keep the existing OSM fallback's dark inversion untouched.
     val online = if (useCarto) LeanTrackCartoTone else DarkTiles
-    fun toneFor(key: String) = if (key in TileCache.savedKeys) SavedTone else online
+    fun toneFor(key: String) = if (key in TileCache.savedKeys) null else online
     for (t in tiles) {
         val dst = IntOffset(t.at.x.roundToInt(), t.at.y.roundToInt())
         val s = ceil(t.size).toInt() + 1
