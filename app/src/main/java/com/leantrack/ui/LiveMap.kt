@@ -135,7 +135,10 @@ internal fun DrawScope.drawLiveMap(
     val isRotated = abs(rot) >= 0.5f
 
     // Only pad the tile viewport when rotated, so North-up never over-fetches off-screen tiles.
-    val pad = if (isRotated) hypotRadius(mapSize.width, mapSize.height) else 0f
+    val pad = if (isRotated) {
+        val reach = kotlin.math.hypot(maxOf(abs(a.x), abs(mapSize.width - a.x)), maxOf(abs(a.y), abs(mapSize.height - a.y)))
+        (reach - minOf(a.x, mapSize.width - a.x, a.y, mapSize.height - a.y)).coerceAtLeast(0f)
+    } else 0f
     val proj = FollowProjection(
         center.lat, center.lon,
         state.manualZoom ?: autoZoom,
@@ -214,9 +217,6 @@ internal fun DrawScope.drawLiveMap(
         drawCircle(Color(RiderProfile.current.accent), r, me)
     }
 }
-
-private fun hypotRadius(w: Float, h: Float): Float =
-    (kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() - minOf(w, h)) * 0.5f
 
 /** Minimal glass compass pill that fades in when the map is rotated and snaps back to North-up on tap. */
 @Composable

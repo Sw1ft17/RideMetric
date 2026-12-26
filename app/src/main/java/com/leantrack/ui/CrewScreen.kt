@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import android.content.Intent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
@@ -115,13 +116,11 @@ fun CrewScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "‹",
-                Modifier.clickable(onClick = onBack).padding(end = 18.dp),
-                color = LeanTrackColors.CrispWhite,
-                fontSize = 34.sp
-            )
-            Text("CREW UP", color = LeanTrackColors.CrispWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(44.dp).glass(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                Text("‹", color = LeanTrackColors.CrispWhite, fontSize = 30.sp)
+            }
+            Spacer(Modifier.width(16.dp))
+            Text("Ride together", color = LeanTrackColors.CrispWhite, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier.glass(CircleShape, 1.0f).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -167,7 +166,6 @@ fun CrewScreen(onBack: () -> Unit) {
                         else Text(name.take(1).uppercase(), color = LeanTrackColors.ScreenBackground, fontSize = 48.sp, fontWeight = FontWeight.Black)
                     }
                 }
-                Text("Ride together", color = LeanTrackColors.CrispWhite, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Share a code and see your crew live on the map, wherever they are.",
                     color = LeanTrackColors.UnitLabel, fontSize = 14.sp, textAlign = TextAlign.Center
@@ -212,105 +210,29 @@ fun CrewScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
             }
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-
-        Column(
-            Modifier.fillMaxWidth().animateContentSize().glass(RoundedCornerShape(18.dp), 1.0f).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("SHARED ROOM", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        SectionLabel("Crew code")
+        Column(Modifier.fillMaxWidth().groupCard()) {
             Text(
-                if (connected) "Share code ${ui.roomCode} with your crew — anyone who joins appears live on the map."
-                else ui.statusMessage,
-                color = messageColor,
-                fontSize = 12.sp
+                ui.roomCode, Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                color = LeanTrackColors.CrispWhite, fontSize = 40.sp, letterSpacing = 10.sp, textAlign = TextAlign.Center
             )
-
-            // Real GPS state: locked, weak or searching, with accuracy. Separate from the room connection.
-            GpsStatusLine()
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Rider name") },
-                singleLine = true,
-                enabled = !connected && !busy,
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = LeanTrackColors.ApexOrangeRed,
-                    unfocusedBorderColor = LeanTrackColors.MutedSteel.copy(alpha = 0.5f),
-                    focusedTextColor = LeanTrackColors.CrispWhite,
-                    unfocusedTextColor = LeanTrackColors.CrispWhite,
-                    focusedLabelColor = LeanTrackColors.ApexOrangeRed,
-                    unfocusedLabelColor = LeanTrackColors.MutedSteel
-                )
-            )
-            OutlinedTextField(
-                value = room,
-                onValueChange = { room = it.uppercase() },
-                label = { Text("Crew room code") },
-                placeholder = { Text("e.g. DAVAO-17") },
-                singleLine = true,
-                enabled = !connected && !busy,
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = LeanTrackColors.ApexOrangeRed,
-                    unfocusedBorderColor = LeanTrackColors.MutedSteel.copy(alpha = 0.5f),
-                    focusedTextColor = LeanTrackColors.CrispWhite,
-                    unfocusedTextColor = LeanTrackColors.CrispWhite,
-                    focusedLabelColor = LeanTrackColors.ApexOrangeRed,
-                    unfocusedLabelColor = LeanTrackColors.MutedSteel
-                )
-            )
-
-            if (connected) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LeanSecondaryButton(
-                        onClick = {
-                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("Crew room code", ui.roomCode))
-                            Toast.makeText(ctx, "Copied ${ui.roomCode}", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f).height(46.dp)
-                    ) { Text("Copy code", fontSize = 14.sp) }
-                    LeanSecondaryButton(
-                        onClick = { CrewManager.leaveRoom() },
-                        modifier = Modifier.weight(1f).height(46.dp)
-                    ) { Text("Leave crew", fontSize = 14.sp) }
-                }
-            } else if (busy) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LeanSecondaryButton(
-                        onClick = { CrewManager.leaveRoom("Join cancelled") },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("Cancel joining", fontSize = 14.sp) }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LeanSecondaryButton(
-                        onClick = {
-                            val code = generateRoomCode()
-                            room = code
-                            CrewManager.joinRoom(ctx, name, code, isHost = true)
-                        },
-                        enabled = ui.configured,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) { Text("Host new", fontSize = 14.sp) }
-                    LeanPrimaryButton(
-                        onClick = { CrewManager.joinRoom(ctx, name, room, isHost = false) },
-                        enabled = ui.configured && room.trim().length == 6,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) { Text("Join room", fontSize = 14.sp) }
-                }
+            RowLine()
+            ActionRow("Copy code") {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Crew room code", ui.roomCode))
+                Toast.makeText(ctx, "Copied ${ui.roomCode}", Toast.LENGTH_SHORT).show()
+            }
+            RowLine()
+            ActionRow("Share") {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "Join my RideMetric crew with code ${ui.roomCode}")
+                ctx.startActivity(Intent.createChooser(send, "Share crew code"))
             }
         }
-
-        Text(
-            "CONNECTED RIDERS (${ui.riders.size})",
-            color = LeanTrackColors.ApexOrangeRed,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("Read it out or send it. Anyone who joins appears live on the map.", Modifier.padding(horizontal = 12.dp), color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+        if (ui.status == CrewConnectionStatus.RECONNECTING) Text(ui.statusMessage, Modifier.padding(horizontal = 12.dp), color = messageColor, fontSize = 13.sp)
+        Box(Modifier.padding(horizontal = 12.dp)) { GpsStatusLine() }
+        SectionLabel("Riding · ${ui.riders.size}")
         if (ui.riders.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
@@ -329,6 +251,10 @@ fun CrewScreen(onBack: () -> Unit) {
                     Box(Modifier.animateItem()) { CrewRiderRow(rider) }
                 }
             }
+        }
+
+        if (connected) Column(Modifier.fillMaxWidth().groupCard()) {
+            ActionRow("Leave the crew", "The others carry on riding", LeanTrackColors.HeatRed) { CrewManager.leaveRoom() }
         }
 
         // Collapsible on-device diagnostics panel for handshake/timeout inspection.
@@ -413,41 +339,47 @@ private fun crewSwap() =
 
 @Composable
 private fun CrewRiderRow(rider: CrewRider) {
-    val leanColor = leanColorFor(rider.leanDeg)
-    val side = when {
-        abs(rider.leanDeg) < 2f -> "UPRIGHT"
-        rider.leanDeg > 0f -> "R"
-        else -> "L"
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp), 0.9f)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(10.dp).background(if (rider.isSelf) LeanTrackColors.TelemetryCyan else leanColor, CircleShape))
-        Spacer(Modifier.width(12.dp))
+    val live = rider.lat != null && rider.lon != null
+    Row(Modifier.fillMaxWidth().groupCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).background(leanColorFor(abs(rider.leanDeg)), CircleShape), contentAlignment = Alignment.Center) {
+            Text(rider.name.take(1).uppercase(), color = LeanTrackColors.ScreenBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                if (rider.isSelf) "${rider.name} (You)" else rider.name,
-                color = LeanTrackColors.CrispWhite,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                when {
-                    rider.lat != null && rider.lon != null -> "GPS live"
-                    rider.isSelf -> "Waiting for GPS… (move outdoors / Precise)"
-                    else -> "Waiting for GPS…"
-                },
-                color = if (rider.lat != null && rider.lon != null) LeanTrackColors.HeatGreen else LeanTrackColors.UnitLabel,
-                fontSize = 12.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(rider.name, Modifier.weight(1f, fill = false), color = LeanTrackColors.CrispWhite, fontSize = 17.sp, maxLines = 1)
+                if (rider.isSelf) Text(
+                    "YOU", Modifier.padding(start = 8.dp).background(Color(0xFF3A3A3D), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = LeanTrackColors.CrispWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            Text(if (live) "GPS live" else "Waiting for GPS", color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text("${rider.speedKmh} km/h", color = LeanTrackColors.CrispWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("${abs(rider.leanDeg).roundToInt()}° $side", color = leanColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("${rider.speedKmh} km/h", color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
+            val side = if (abs(rider.leanDeg) < 2f) "" else if (rider.leanDeg > 0f) " R" else " L"
+            Text("${abs(rider.leanDeg).toInt()}°$side", color = leanColorFor(abs(rider.leanDeg)), fontSize = 13.sp)
         }
+    }
+}
+
+private fun Modifier.groupCard() = clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1F))
+
+@Composable
+private fun SectionLabel(text: String) =
+    Text(text, Modifier.padding(start = 12.dp, top = 6.dp), color = LeanTrackColors.UnitLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+@Composable
+private fun RowLine() =
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+@Composable
+private fun ActionRow(title: String, subtitle: String? = null, color: Color = LeanTrackColors.CrispWhite, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = color, fontSize = 17.sp)
+            if (subtitle != null) Text(subtitle, color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+        }
+        Text("›", color = LeanTrackColors.UnitLabel, fontSize = 24.sp)
     }
 }

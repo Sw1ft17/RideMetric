@@ -48,7 +48,7 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
         state.turns = emptyList()
         while (true) {
             val f = fixNow
-            val off = f != null && state.route.none { metersBetween(f.lat, f.lon, it.first, it.second) < 80f }
+            val off = f != null && offRoute(f, state.route)
             if (f != null && off && SystemClock.elapsedRealtime() - last >= (if (Options.batterySaver) 60_000L else 15_000L)) {
                 last = SystemClock.elapsedRealtime()
                 fetchRoute(f.lat, f.lon, lat, lon)?.let { state.route = it.first; state.turns = it.second }
@@ -70,17 +70,34 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
     }
 }
 
+/** True when more than 80 m from every segment, so long straights with few points still count. */
+private fun offRoute(f: LiveFix, route: List<Pair<Double, Double>>): Boolean {
+    val kx = 111_320.0 * kotlin.math.cos(Math.toRadians(f.lat))
+    val pts = route.map { (it.second - f.lon) * kx to (it.first - f.lat) * 111_320.0 }
+    return pts.zipWithNext().none { (a, b) ->
+        val dx = b.first - a.first
+        val dy = b.second - a.second
+        val len = dx * dx + dy * dy
+        val t = if (len == 0.0) 0.0 else (-(a.first * dx + a.second * dy) / len).coerceIn(0.0, 1.0)
+        hypot(a.first + t * dx, a.second + t * dy) < 80.0
+    }
+}
+
 // Public OSRM demo server: fine for testing, not for a released app.
 private suspend fun fetchRoute(aLat: Double, aLon: Double, bLat: Double, bLon: Double) =
     withContext(Dispatchers.IO) {
         runCatching {
-            val c = URL("https://router.project-osrm.org/route/v1/driving/$aLon,$aLat;$bLon,$bLat?overview=full&geometries=geojson&steps=true")
+            val c = URL("https://router.project-osrm.org/route/v1/driving/$aLon,$aLat;$bLon,$bLat?overview=full&geometries=geojson&steps=true&alternatives=3")
                 .openConnection() as HttpURLConnection
             c.connectTimeout = 8000
             c.readTimeout = 8000
             c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack)")
             val body = c.inputStream.bufferedReader().use { it.readText() }
-            val best = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+            val routes = JSONObject(body).getJSONArray("routes")
+            val all = List(routes.length()) { routes.getJSONObject(it) }
+            // Shortest option that isn't much slower than the quickest.
+            val limit = all.first().getDouble("duration") * 1.3
+            val best = all.filter { it.getDouble("duration") <= limit }.minBy { it.getDouble("distance") }
             val pts = best.getJSONObject("geometry").getJSONArray("coordinates")
             val line = List(pts.length()) { pts.getJSONArray(it).getDouble(1) to pts.getJSONArray(it).getDouble(0) }
             val steps = best.getJSONArray("legs").getJSONObject(0).getJSONArray("steps")
