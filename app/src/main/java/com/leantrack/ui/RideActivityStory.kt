@@ -209,12 +209,11 @@ private fun drawStatRow(c: Canvas, stats: List<Pair<String, String>>, y: Float) 
     }
 }
 
-/** Photo (or initial), name and bike, centred above every layout. */
+/** Photo (or initial), and name, centred above every layout. */
 private fun drawRider(c: Canvas, rider: Rider) {
     val name = paint(android.graphics.Color.WHITE, 34f, true)
-    val bike = paint(0xFFB0B4BC.toInt(), 26f)
     val title = rider.name.ifBlank { "Rider" }
-    val textW = max(name.measureText(title), bike.measureText(rider.bike))
+    val textW = name.measureText(title)
     val r = 48f
     val cx = (W - (r * 2 + 24f + textW)) / 2f + r
     val cy = 110f
@@ -231,8 +230,7 @@ private fun drawRider(c: Canvas, rider: Rider) {
             centered(android.graphics.Color.rgb(14, 14, 18), 42f, true))
     }
     val x = cx + r + 24f
-    c.drawText(title, x, if (rider.bike.isBlank()) cy + 12f else cy - 4f, name)
-    if (rider.bike.isNotBlank()) c.drawText(rider.bike, x, cy + 34f, bike)
+    c.drawText(title, x, cy + 12f, name)
 }
 
 // ── Route drawing ────────────────────────────────────────────────────────────
