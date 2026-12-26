@@ -82,8 +82,14 @@ private fun recolor(src: android.graphics.Bitmap): android.graphics.Bitmap {
 }
 
 /** Credit line the tile providers require on the map. */
-internal val MapAttribution = (if (useCarto) "© OpenStreetMap © CARTO" else "© OpenStreetMap contributors") +
-    (if (useStadia) " © Stadia Maps © OpenMapTiles" else "")
+internal val MapAttribution: String
+    get() {
+        // Reading the version keeps this in step as tiles arrive.
+        TileCache.version.intValue
+        return if (TileCache.savedKeys.isNotEmpty()) "© Stadia Maps © OpenMapTiles © OpenStreetMap"
+        else if (useCarto) "© OpenStreetMap © CARTO"
+        else "© OpenStreetMap contributors"
+    }
 
 /** Only for saved areas: Stadia's terms allow keeping these offline. */
 internal fun savedTileUrl(t: Tile) =
@@ -265,8 +271,10 @@ internal object TileCache {
             val tmp = File(file.path + ".tmp")
             c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
             tmp.renameTo(file)
-        } finally {
+        } catch (e: java.io.IOException) {
+            // Only drop the connection on failure; reusing it saves a handshake per tile.
             c.disconnect()
+            throw e
         }
     }
 }

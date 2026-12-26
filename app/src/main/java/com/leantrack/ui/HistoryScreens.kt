@@ -745,6 +745,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     var confirmDelete by remember(id) { mutableStateOf(false) }
     var menuOpen by remember(id) { mutableStateOf(false) }
     var showShareOverlay by remember(id) { mutableStateOf(false) }
+    var showReplay by remember(id) { mutableStateOf(false) }
     var telemetryOpen by remember(id) { mutableStateOf(false) }
     var elevationOpen by remember(id) { mutableStateOf(false) }
 
@@ -944,6 +945,10 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (ride.points.size > 1) LeanSecondaryButton(onClick = { showReplay = true }, modifier = Modifier.weight(1f)) {
+                    Text("REPLAY", fontSize = 12.sp)
+                }
+                if (showReplay) RideReplayDialog(ride) { showReplay = false }
                 LeanSecondaryButton(onClick = {
                     val csv = buildString {
                         appendLine("time_ms,latitude,longitude,speed_kmh,lean_deg,longitudinal_g,altitude_m")

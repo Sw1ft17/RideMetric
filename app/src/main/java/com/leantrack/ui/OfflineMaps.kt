@@ -102,12 +102,12 @@ internal object OfflineMaps {
         progress = 0f
         message = "Downloading. Keep the app open."
         Thread {
-            val pool = Executors.newFixedThreadPool(4)
+            val pool = Executors.newFixedThreadPool(8)
             var error: String? = null
             var bytes = 0L
             try {
                 var done = 0
-                for (batch in tiles.chunked(16)) {
+                for (batch in tiles.chunked(32)) {
                     if (cancelled) { error = "Download cancelled"; break }
                     val files = batch.map { t ->
                         pool.submit<File> {
