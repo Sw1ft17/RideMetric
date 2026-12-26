@@ -1,5 +1,6 @@
 package com.leantrack
 
+import androidx.compose.foundation.layout.PaddingValues
 import com.leantrack.ui.GpsDot
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateContentSize
@@ -609,10 +610,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             if (showLeanHud) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(3.15f), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(2.55f), contentAlignment = Alignment.BottomCenter) {
                                     Canvas(Modifier.matchParentSize()) {
                                         val w = 11.dp.toPx()
                                         val radius = min(size.width / 2f, size.height) - w
@@ -632,7 +633,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                         Text(
                                             "${abs(lean).roundToInt()}°",
                                             color = LeanTrackColors.LeanReadout,
-                                            fontSize = 48.sp,
+                                            fontSize = 50.sp,
                                             fontWeight = FontWeight.Black
                                         )
                                         Text(
@@ -716,23 +717,25 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                 )
                             }
 
-                            if (showLeanHud) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // One control row: the height saved here goes to the lean gauge.
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (showLeanHud) {
                                     LeanSecondaryButton(
                                         onClick = { maxL = 0f; maxR = 0f; engine.calibrate(); calibrating = true; calibrationSeconds = 5 },
-                                        modifier = Modifier.weight(1f).height(42.dp)
-                                    ) { Text("Calibrate", fontSize = 14.sp) }
+                                        modifier = Modifier.weight(1f).height(46.dp),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Calibrate", fontSize = 13.sp, maxLines = 1) }
                                     LeanSecondaryButton(
                                         onClick = { maxL = 0f; maxR = 0f },
-                                        modifier = Modifier.weight(1f).height(42.dp)
-                                    ) { Text("Reset max", fontSize = 14.sp) }
+                                        modifier = Modifier.weight(1f).height(46.dp),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Reset max", fontSize = 13.sp, maxLines = 1) }
                                 }
+                                LeanPrimaryButton(
+                                    onClick = { toggleRide() },
+                                    modifier = Modifier.weight(1.3f).height(46.dp)
+                                ) { Crossfade(recording, label = "ride") { r -> Text(if (r) "Stop ride" else "Start ride", fontSize = 14.sp, maxLines = 1) } }
                             }
-
-                            LeanPrimaryButton(
-                                onClick = { toggleRide() },
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
-                            ) { Crossfade(recording, label = "ride") { r -> Text(if (r) "Stop ride" else "Start ride") } }
                         }
                     }
                 }

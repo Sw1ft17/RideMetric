@@ -2,7 +2,7 @@ package com.leantrack.ui
 
 import android.graphics.Bitmap
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,46 +59,48 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-private val layouts = listOf(StoryLayout.ROUTE, StoryLayout.MAP, StoryLayout.HERO_LEAN)
+private val layouts = listOf(StoryLayout.ROUTE, StoryLayout.MAP, StoryLayout.HERO_LEAN, StoryLayout.TOP_SPEED)
 
 @Composable
 fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { layouts.size })
 
-    var colorMode by remember { mutableStateOf(RouteColorMode.GRADIENT) }
+    var colorMode by remember { mutableStateOf(RouteColorMode.ORANGE) }
     var transparent by remember { mutableStateOf(true) }
     var shadow by remember { mutableStateOf(true) }
+    var showMaxLean by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
 
     // Live preview bitmaps (generated off main thread)
     var previews by remember { mutableStateOf<Map<StoryLayout, Bitmap?>>(emptyMap()) }
 
-    LaunchedEffect(ride.summary.id, colorMode, transparent, shadow) {
-        withContext(Dispatchers.Default) {
-            val map = layouts.associateWith { layout ->
+    LaunchedEffect(ride.summary.id, colorMode, transparent, shadow, showMaxLean) {
+        val rendered = withContext(Dispatchers.Default) {
+            layouts.associateWith { layout ->
                 createRideActivityStory(
                     ride,
-                    StoryOptions(layout, colorMode, transparent, shadow)
+                    StoryOptions(layout, colorMode, transparent, shadow, showMaxLean = showMaxLean)
                 )
             }
-            previews = map
         }
+        previews = rendered
     }
 
     fun currentOptions() = StoryOptions(
         layout = layouts[pagerState.currentPage],
         colorMode = colorMode,
         transparent = transparent,
-        shadow = shadow
+        shadow = shadow,
+        showMaxLean = showMaxLean
     )
 
     Column(
         Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0A0C))
+            .safeDrawingPadding()
     ) {
         // Top bar
         Row(
@@ -203,10 +205,16 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             ColorChip(
+                selected = colorMode == RouteColorMode.ORANGE,
+                color = Color(0xFFFF5514),
+                onClick = { colorMode = RouteColorMode.ORANGE },
+                label = "Orange"
+            )
+            ColorChip(
                 selected = colorMode == RouteColorMode.GRADIENT,
                 gradient = true,
                 onClick = { colorMode = RouteColorMode.GRADIENT },
-                label = "Auto"
+                label = "Speed"
             )
             ColorChip(
                 selected = colorMode == RouteColorMode.WHITE,
@@ -218,12 +226,11 @@ fun ShareOverlayScreen(ride: Ride, onClose: () -> Unit) {
                 color = Color(0xFF2A2A2E),
                 onClick = { colorMode = RouteColorMode.BLACK }
             )
-            ColorChip(
-                selected = colorMode == RouteColorMode.ORANGE,
-                color = Color(0xFFFF5514),
-                onClick = { colorMode = RouteColorMode.ORANGE }
-            )
-            Spacer(Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+            ChipButton(if (showMaxLean) "Max lean: on" else "Max lean: off", selected = showMaxLean) { showMaxLean = !showMaxLean }
             ChipButton("Shadow", selected = shadow) { shadow = !shadow }
         }
 

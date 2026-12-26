@@ -32,7 +32,9 @@ enum class StoryLayout {
     /** Dark map-style panel with 6-stat grid. */
     MAP,
     /** Big hero metric (max lean) + route + secondary row. */
-    HERO_LEAN
+    HERO_LEAN,
+    /** Top speed hero above the route. */
+    TOP_SPEED
 }
 
 enum class RouteColorMode {
@@ -44,10 +46,11 @@ enum class RouteColorMode {
 
 data class StoryOptions(
     val layout: StoryLayout = StoryLayout.ROUTE,
-    val colorMode: RouteColorMode = RouteColorMode.GRADIENT,
+    val colorMode: RouteColorMode = RouteColorMode.ORANGE,
     val transparent: Boolean = true,
     val shadow: Boolean = true,
-    val background: Bitmap? = null
+    val background: Bitmap? = null,
+    val showMaxLean: Boolean = true
 )
 
 private const val W = 1080
@@ -71,6 +74,7 @@ fun createRideActivityStory(ride: Ride, options: StoryOptions = StoryOptions()):
         StoryLayout.ROUTE -> drawRouteLayout(c, ride, options)
         StoryLayout.MAP -> drawMapLayout(c, ride, options)
         StoryLayout.HERO_LEAN -> drawHeroLeanLayout(c, ride, options)
+        StoryLayout.TOP_SPEED -> drawTopSpeedLayout(c, ride, options)
     }
     return bmp
 }
@@ -82,28 +86,13 @@ private fun drawRouteLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
     // Large centered route
     drawGradientRoute(c, ride.points, RectF(80f, 220f, 1000f, 1280f), opt, stroke = 16f)
 
-    // Bottom stats row
-    val labels = listOf("DISTANCE", "TOP SPEED", "MAX LEAN", "DURATION")
-    val values = listOf(
-        String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
-        "${s.topKmh.toInt()} km/h",
-        "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°",
-        formatClock(s.durationMs)
-    )
-    val colW = 240f
-    val startX = 90f
-    val yLabel = 1480f
-    val yValue = 1555f
-    labels.forEachIndexed { i, label ->
-        val x = startX + i * colW
-        c.drawText(label, x, yLabel, paint(0xFF9AA0A8.toInt(), 22f, true))
-        c.drawText(values[i], x, yValue, paint(android.graphics.Color.WHITE, 36f, true))
-    }
-
-    // Brand
-    c.drawText("LEANTRACK", W / 2f, 1720f, paint(0xFFB0B4BC.toInt(), 28f, true).apply {
-        textAlign = Paint.Align.CENTER
-    })
+    drawStatRow(c, listOfNotNull(
+        "DISTANCE" to km(s.distanceM),
+        "TOP SPEED" to "${s.topKmh.toInt()} km/h",
+        if (opt.showMaxLean) "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°" else null,
+        "DURATION" to formatClock(s.durationMs)
+    ), 1480f)
+    drawBrand(c, 1720f)
 }
 
 private fun drawMapLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
@@ -131,13 +120,13 @@ private fun drawMapLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
     drawGradientRoute(c, ride.points, RectF(120f, 220f, 960f, 980f), opt, stroke = 14f)
 
     // Stats grid
-    val stats = listOf(
+    val stats = listOfNotNull(
         "DISTANCE" to String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
         "DURATION" to formatClock(s.durationMs),
         "AVG SPEED" to "${s.avgKmh.toInt()} km/h",
         "TOP SPEED" to "${s.topKmh.toInt()} km/h",
-        "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°",
-        "L / R" to "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°"
+        if (opt.showMaxLean) "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°" else null,
+        if (opt.showMaxLean) "L / R" to "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°" else null
     )
     val col = 2
     val cellW = (card.width() - 80f) / col
@@ -161,30 +150,127 @@ private fun drawHeroLeanLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
     val s = ride.summary
     val maxLean = max(s.maxLeftDeg, s.maxRightDeg).toInt()
 
-    // Big hero number on the left
-    c.drawText("MAX LEAN", 80f, 420f, paint(0xFF9AA0A8.toInt(), 28f, true))
-    c.drawText("${maxLean}°", 80f, 620f, paint(android.graphics.Color.WHITE, 160f, true))
+    // With max lean hidden, distance takes the hero spot.
+    c.drawText(if (opt.showMaxLean) "MAX LEAN" else "DISTANCE", 80f, 420f, paint(0xFF9AA0A8.toInt(), 28f, true))
+    val hero = if (opt.showMaxLean) "${maxLean}°" else String.format(Locale.US, "%.1f", s.distanceM / 1000f)
+    c.drawText(hero, 80f, 600f, paint(android.graphics.Color.WHITE, if (opt.showMaxLean) 160f else 130f, true))
+    if (!opt.showMaxLean) c.drawText("km", 80f, 660f, paint(0xFF9AA0A8.toInt(), 40f, true))
 
-    // Route on the right half
     drawGradientRoute(c, ride.points, RectF(480f, 200f, 1020f, 1100f), opt, stroke = 14f)
 
-    // Secondary stats row
-    val labels = listOf("L / R", "TOP SPEED", "DISTANCE", "DURATION")
-    val values = listOf(
-        "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°",
-        "${s.topKmh.toInt()} km/h",
-        String.format(Locale.US, "%.1f km", s.distanceM / 1000f),
-        formatClock(s.durationMs)
+    val stats = if (opt.showMaxLean) listOf(
+        "L / R" to "${s.maxLeftDeg.toInt()}° / ${s.maxRightDeg.toInt()}°",
+        "TOP SPEED" to "${s.topKmh.toInt()} km/h",
+        "DISTANCE" to km(s.distanceM),
+        "DURATION" to formatClock(s.durationMs)
+    ) else listOf(
+        "TOP SPEED" to "${s.topKmh.toInt()} km/h",
+        "AVG SPEED" to "${s.avgKmh.toInt()} km/h",
+        "DURATION" to formatClock(s.durationMs)
     )
-    val colW = 240f
-    val startX = 80f
-    labels.forEachIndexed { i, label ->
-        val x = startX + i * colW
-        c.drawText(label, x, 1320f, paint(0xFF9AA0A8.toInt(), 22f, true))
-        c.drawText(values[i], x, 1395f, paint(android.graphics.Color.WHITE, 34f, true))
-    }
-
+    drawStatRow(c, stats, 1320f)
     c.drawText("LEANTRACK", 80f, 1680f, paint(0xFFB0B4BC.toInt(), 28f, true))
+}
+
+private fun drawTopSpeedLayout(c: Canvas, ride: Ride, opt: StoryOptions) {
+    val s = ride.summary
+    c.drawText("TOP SPEED", W / 2f, 220f, centered(0xFFFF5514.toInt(), 34f, true))
+    c.drawText("${s.topKmh.toInt()}", W / 2f, 470f, centered(android.graphics.Color.WHITE, 260f, true))
+    c.drawText("km/h", W / 2f, 540f, centered(0xFF9AA0A8.toInt(), 44f, true))
+
+    drawGradientRoute(c, ride.points, RectF(80f, 600f, 1000f, 1360f), opt, stroke = 14f)
+
+    drawStatRow(c, listOfNotNull(
+        "DISTANCE" to km(s.distanceM),
+        "DURATION" to formatClock(s.durationMs),
+        "AVG SPEED" to "${s.avgKmh.toInt()} km/h",
+        if (opt.showMaxLean) "MAX LEAN" to "${max(s.maxLeftDeg, s.maxRightDeg).toInt()}°" else null
+    ), 1500f)
+    drawBrand(c, 1720f)
+}
+
+private fun km(m: Float) = String.format(Locale.US, "%.1f km", m / 1000f)
+
+private fun centered(color: Int, size: Float, bold: Boolean = false) =
+    paint(color, size, bold).apply { textAlign = Paint.Align.CENTER }
+
+private fun drawBrand(c: Canvas, y: Float) =
+    c.drawText("LEANTRACK", W / 2f, y, centered(0xFFB0B4BC.toInt(), 28f, true))
+
+/** Evenly spaced, centered columns, so hiding a stat leaves no gap. */
+private fun drawStatRow(c: Canvas, stats: List<Pair<String, String>>, y: Float) {
+    val colW = 960f / stats.size
+    stats.forEachIndexed { i, (label, value) ->
+        val x = 60f + colW * (i + 0.5f)
+        c.drawText(label, x, y, centered(0xFF9AA0A8.toInt(), 22f, true))
+        c.drawText(value, x, y + 75f, centered(android.graphics.Color.WHITE, 36f, true))
+    }
+}
+
+/**
+ * Puts each marker label where it covers neither the route, the other marker nor the
+ * other label. If a route is too dense for that, a legend below the map is used.
+ */
+private fun drawBlipLabels(
+    c: Canvas, route: List<Pair<Float, Float>>, rect: RectF, stroke: Float
+) {
+    val text = centered(android.graphics.Color.WHITE, 26f, true)
+    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(225, 18, 18, 22) }
+    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(170, 255, 255, 255); strokeWidth = 2f
+    }
+    // Sample along each segment so sparse GPS points can't slip under a label.
+    val samples = route.zipWithNext().flatMap { (a, b) ->
+        val n = (max(kotlin.math.abs(b.first - a.first), kotlin.math.abs(b.second - a.second)) / 8f).toInt() + 1
+        (0..n).map { k ->
+            a.first + (b.first - a.first) * k / n to a.second + (b.second - a.second) * k / n
+        }
+    }
+    val marks = listOf("Starting blip" to route.first(), "Finish blip" to route.last())
+    val used = mutableListOf<RectF>()
+    val placed = marks.map { (label, at) ->
+        val w = text.measureText(label) + 32f
+        val h = 48f
+        val spot = listOf(48f, 80f, 130f).asSequence().flatMap { d ->
+            listOf(0 to -1, 0 to 1, 1 to 0, -1 to 0, 1 to -1, -1 to -1, 1 to 1, -1 to 1)
+                .asSequence().map { (dx, dy) ->
+                    val cx = at.first + dx * (d + w / 2f)
+                    val cy = at.second + dy * (d + h / 2f)
+                    RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+                }
+        }.firstOrNull { r ->
+            val grown = RectF(r).apply { inset(-stroke, -stroke) }
+            rect.contains(r) && used.none { RectF.intersects(it, r) } &&
+                samples.none { grown.contains(it.first, it.second) } &&
+                marks.none { grown.contains(it.second.first, it.second.second) }
+        }
+        spot?.let { used.add(it) }
+        spot
+    }
+    if (placed.all { it != null }) {
+        placed.forEachIndexed { i, r ->
+            val (label, at) = marks[i]
+            val box = r!!
+            val tx = at.first.coerceIn(box.left, box.right)
+            val ty = at.second.coerceIn(box.top, box.bottom)
+            val len = kotlin.math.hypot(tx - at.first, ty - at.second)
+            if (len > 24f) c.drawLine(
+                at.first + (tx - at.first) * 22f / len, at.second + (ty - at.second) * 22f / len, tx, ty, line
+            )
+            c.drawRoundRect(box, 24f, 24f, bg)
+            c.drawText(label, box.centerX(), box.centerY() + 9f, text)
+        }
+    } else {
+        // Legend keys match the markers: filled = start, ringed white = finish.
+        val y = rect.bottom + 36f
+        listOf(rect.centerX() - 130f, rect.centerX() + 130f).forEachIndexed { i, cx ->
+            c.drawRoundRect(RectF(cx - 118f, y - 26f, cx + 118f, y + 26f), 26f, 26f, bg)
+            c.drawCircle(cx - 92f, y, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (i == 0) 0xFFFF5514.toInt() else android.graphics.Color.WHITE
+            })
+            c.drawText(marks[i].first, cx + 14f, y + 9f, text)
+        }
+    }
 }
 
 // ── Route drawing ────────────────────────────────────────────────────────────
@@ -278,10 +364,11 @@ private fun drawGradientRoute(
     c.drawCircle(sx0, sy0, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.WHITE
     })
-    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = endColor })
+    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
     c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE; strokeWidth = 6f; color = endColor
     })
+    drawBlipLabels(c, points.indices.map { pt(it) }, rect, stroke)
 }
 
 /** Blue (slow) → cyan → yellow → orange → red (fast). */

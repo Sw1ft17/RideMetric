@@ -1,5 +1,13 @@
 package com.leantrack.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.activity.compose.BackHandler
 import android.content.Intent
 import androidx.compose.foundation.Canvas
@@ -702,7 +710,6 @@ private fun HeatChip(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMapEnabled: Boolean = true) {
-    BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val ride = remember(id) { RideStore.load(ctx, id) }
     val rides = remember(id) { RideStore.list(ctx) }
@@ -714,18 +721,33 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     var menuOpen by remember(id) { mutableStateOf(false) }
     var showShareOverlay by remember(id) { mutableStateOf(false) }
 
-    if (showShareOverlay && ride != null) {
-        ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false })
-        return
-    }
+    val scrollState = rememberScrollState()
+    BackHandler { if (showShareOverlay) showShareOverlay = false else onBack() }
 
+    AnimatedContent(
+        targetState = showShareOverlay && ride != null,
+        modifier = Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground),
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(280)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
+                    fadeOut(tween(180))
+            } else {
+                fadeIn(tween(240)) togetherWith
+                    (fadeOut(tween(180)) + slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it / 10 })
+            }
+        },
+        label = "rideShare"
+    ) { sharing ->
+        if (sharing && ride != null) {
+            ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false })
+        } else {
     Column(
         Modifier
             .fillMaxSize()
             .background(LeanTrackColors.ScreenBackground)
             .ambientGlow()
             .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -992,6 +1014,8 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = LeanTrackColors.CrispWhite) } }
         )
+    }
+        }
     }
 }
 
