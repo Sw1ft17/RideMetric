@@ -89,7 +89,7 @@ object CrewAlerts {
 
                 val gone = known.keys - others.map { it.riderId }.toSet()
                 for (id in gone.toList()) {
-                    post("crew_quiet", id, "${known.remove(id)} left", "No longer in your crew", Cue.JOINS)
+                    post("crew_quiet", id, "${known.remove(id)} left", "Their last known spot stays on the map", Cue.JOINS)
                     stoppedSince.remove(id); flagged.remove(id)
                 }
             }

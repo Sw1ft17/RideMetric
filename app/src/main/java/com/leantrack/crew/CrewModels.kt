@@ -59,5 +59,6 @@ data class CrewUiState(
     val riderName: String = "Rider",
     val statusMessage: String = "Optional multiplayer via Supabase Realtime",
     val riders: List<CrewRider> = emptyList(),
+    val lost: List<LostRider> = emptyList(),
     val hasLocalGps: Boolean = false
 )

@@ -232,8 +232,10 @@ fun CrewScreen(onBack: () -> Unit) {
         Text("Read it out or send it. Anyone who joins appears live on the map.", Modifier.padding(horizontal = 12.dp), color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
         if (ui.status == CrewConnectionStatus.RECONNECTING) Text(ui.statusMessage, Modifier.padding(horizontal = 12.dp), color = messageColor, fontSize = 13.sp)
         Box(Modifier.padding(horizontal = 12.dp)) { GpsStatusLine() }
-        SectionLabel("Riding · ${ui.riders.size}")
-        if (ui.riders.isEmpty()) {
+        val lostIds = ui.lost.map { it.rider.riderId }.toSet()
+        val riding = ui.riders.filter { it.riderId !in lostIds }
+        SectionLabel("Riding · ${riding.size}")
+        if (riding.isEmpty() && ui.lost.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
                     if (ui.configured) "Tap Host new to create a room code, or enter a buddy's code and tap Join room."
@@ -247,8 +249,17 @@ fun CrewScreen(onBack: () -> Unit) {
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(ui.riders, key = { it.riderId }) { rider ->
+                items(riding, key = { it.riderId }) { rider ->
                     Box(Modifier.animateItem()) { CrewRiderRow(rider) }
+                }
+                if (ui.lost.isNotEmpty()) item(key = "lost-label") {
+                    Box(Modifier.animateItem()) { SectionLabel("Last seen") }
+                }
+                items(ui.lost, key = { it.rider.riderId }) { l ->
+                    Row(Modifier.animateItem().fillMaxWidth().groupCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(l.rider.name, Modifier.weight(1f), color = LeanTrackColors.UnitLabel, fontSize = 17.sp, maxLines = 1)
+                        Text(if (l.minutes < 1) "just now" else "${l.minutes} min ago", color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+                    }
                 }
             }
         }

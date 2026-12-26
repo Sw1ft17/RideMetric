@@ -126,6 +126,7 @@ object CrewManager {
     }
 
     private val riderMap = LinkedHashMap<String, CrewRider>()
+    private var tickerStarted = false
 
     private val _state = MutableStateFlow(
         CrewUiState(
@@ -148,6 +149,18 @@ object CrewManager {
         }
         val savedName = prefs.getString(KEY_RIDER_NAME, "Rider").orEmpty().ifBlank { "Rider" }
         val savedRoom = prefs.getString(KEY_ROOM_CODE, "").orEmpty()
+        LastKnown.load(prefs)
+        if (!tickerStarted) {
+            tickerStarted = true
+            // Riders go quiet without any event, so look for that on a timer.
+            scope.launch {
+                while (true) {
+                    publishRiders()
+                    LastKnown.save()
+                    kotlinx.coroutines.delay(5_000L)
+                }
+            }
+        }
         _state.update {
             it.copy(
                 configured = isConfigured,
@@ -268,6 +281,7 @@ object CrewManager {
         activeChannel = null
         pinLat = null; pinLon = null; pinAtMs = 0L
         synchronized(riderMap) { riderMap.clear() }
+        LastKnown.enter(room)
 
         _state.update {
             it.copy(
@@ -354,10 +368,8 @@ object CrewManager {
                                     }.onSuccess { p ->
                                         CrewLooks.remember(p)
                                         val existing = riderMap[p.riderId]
-                                        riderMap[p.riderId] = existing?.copy(
-                                            name = p.name,
-                                            lastSeenMs = System.currentTimeMillis()
-                                        ) ?: CrewRider(
+                                        // Joining isn't a position report, so don't make an old position look new.
+                                        riderMap[p.riderId] = existing?.copy(name = p.name) ?: CrewRider(
                                             riderId = p.riderId,
                                             name = p.name,
                                             isSelf = p.riderId == riderId,
@@ -371,7 +383,10 @@ object CrewManager {
                                     runCatching {
                                         json.decodeFromString(CrewPresenceState.serializer(), presence.state.toString())
                                     }.onSuccess { p ->
-                                        if (p.riderId != riderId) riderMap.remove(p.riderId)
+                                        if (p.riderId != riderId) {
+                                            riderMap[p.riderId]?.let { LastKnown.update(listOf(it)) }
+                                            riderMap.remove(p.riderId)
+                                        }
                                     }.onFailure { err ->
                                         AppLog.w(TAG, "[CREW] presence_leave_decode_fail", err)
                                     }
@@ -565,6 +580,8 @@ object CrewManager {
         broadcastInFlight.set(false)
 
         synchronized(riderMap) { riderMap.clear() }
+        // Leaving on purpose forgets the spots; a failed or cancelled join keeps them.
+        if (reason == "Left crew room") LastKnown.clear()
         AppLog.d(TAG, "[CREW] cleanup reason=$reason")
 
         // Reset UI immediately so Cancel / Leave never hangs waiting on network teardown.
@@ -572,6 +589,7 @@ object CrewManager {
             it.copy(
                 status = if (isConfigured) CrewConnectionStatus.IDLE else CrewConnectionStatus.NOT_CONFIGURED,
                 riders = emptyList(),
+                lost = LastKnown.update(emptyList()),
                 hasLocalGps = lastLat != null && lastLon != null,
                 statusMessage = if (isConfigured) reason else "Supabase keys not configured"
             )
@@ -774,6 +792,7 @@ object CrewManager {
         val list = synchronized(riderMap) {
             riderMap.values.sortedWith(compareByDescending<CrewRider> { it.isSelf }.thenBy { it.name.lowercase(Locale.US) })
         }
-        _state.update { it.copy(riders = list) }
+        val lost = LastKnown.update(list)
+        _state.update { it.copy(riders = list, lost = lost) }
     }
 }

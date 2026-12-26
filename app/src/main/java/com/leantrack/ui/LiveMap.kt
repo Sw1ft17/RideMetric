@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.leantrack.crew.CrewRider
 import com.leantrack.crew.CrewLooks
+import com.leantrack.crew.LostRider
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -149,6 +150,38 @@ private fun DrawScope.drawPhotoBlip(at: Offset, photo: ImageBitmap, border: Colo
     }
 }
 
+/** A greyed blip with the rider's name and age; held at the screen edge when it's out of view. */
+private fun DrawScope.drawLostRider(l: LostRider, at: Offset, mapSize: Size, turn: Float, pivot: Offset) {
+    // Work in real screen coordinates to clamp, then turn back into the rotated map's coordinates.
+    val screen = pivot + rotateOffset(at - pivot, turn)
+    val margin = 40.dp.toPx()
+    val held = Offset(
+        screen.x.coerceIn(margin, (mapSize.width - margin).coerceAtLeast(margin)),
+        screen.y.coerceIn(margin * 3f, (mapSize.height * 0.6f).coerceAtLeast(margin * 3f))
+    )
+    val shown = pivot + rotateOffset((if (screen.x in 0f..mapSize.width && screen.y in 0f..mapSize.height) screen else held) - pivot, -turn)
+    val photo = CrewLooks.byRider[l.rider.riderId]?.photo
+    val grey = LeanTrackColors.MutedSteel
+    if (photo != null) {
+        drawPhotoBlip(shown, photo, grey, turn)
+        drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.55f), 13.dp.toPx(), shown)
+    } else {
+        drawCircle(LeanTrackColors.ScreenBackground, 10.dp.toPx(), shown)
+        drawCircle(grey, 7.dp.toPx(), shown)
+    }
+    val age = if (l.minutes < 1) "just now" else "${l.minutes} min ago"
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 11.dp.toPx()
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setShadowLayer(4.dp.toPx(), 0f, 0f, android.graphics.Color.BLACK)
+    }
+    rotate(-turn, pivot = shown) {
+        drawContext.canvas.nativeCanvas.drawText("${l.rider.name} · $age", shown.x, shown.y + 30.dp.toPx(), paint)
+    }
+}
+
 /** Draws the whole live map (tiles, pin route, crew, rider) at [mapSize]. */
 internal fun DrawScope.drawLiveMap(
     ctx: Context,
@@ -156,7 +189,8 @@ internal fun DrawScope.drawLiveMap(
     fix: LiveFix?,
     speedKmh: Int?,
     state: LiveMapState,
-    crewRiders: List<CrewRider> = emptyList()
+    crewRiders: List<CrewRider> = emptyList(),
+    lost: List<LostRider> = emptyList()
 ) {
     drawRect(LeanTrackColors.ScreenBackground, size = mapSize)
     val f = fix ?: return
@@ -217,8 +251,10 @@ internal fun DrawScope.drawLiveMap(
 
         // Connected Crew Up riders (excluding self, which is drawn as the primary cyan dot).
         val crewR = 7.dp.toPx()
+        for (l in lost) drawLostRider(l, screenAt(l.rider.lat!!, l.rider.lon!!), mapSize, if (isRotated) rot else 0f, a)
+        val lostIds = lost.mapTo(HashSet()) { it.rider.riderId }
         for (rider in crewRiders) {
-            if (rider.isSelf) continue
+            if (rider.isSelf || rider.riderId in lostIds) continue
             val rLat = rider.lat ?: continue
             val rLon = rider.lon ?: continue
             val pt = screenAt(rLat, rLon)
@@ -348,7 +384,8 @@ internal fun LiveMap(
     speedKmh: Int?,
     state: LiveMapState,
     modifier: Modifier = Modifier,
-    crewRiders: List<CrewRider> = emptyList()
+    crewRiders: List<CrewRider> = emptyList(),
+    lost: List<LostRider> = emptyList()
 ) {
     val ctx = LocalContext.current
     val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0 - state.rideZoomOut
@@ -474,7 +511,7 @@ internal fun LiveMap(
             }
         }
     ) {
-        drawLiveMap(ctx, size, fix, speedKmh, state, crewRiders)
+        drawLiveMap(ctx, size, fix, speedKmh, state, crewRiders, lost)
         holdAt?.let { at ->
             val r = 36.dp.toPx()
             val ring = Size(r * 2f, r * 2f)

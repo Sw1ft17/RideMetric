@@ -398,7 +398,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
             // Blurring a second copy of the map in every panel is costly, so pause it while the map is busy.
             TileCache.version.intValue
             if (mapState.touching || TileCache.loading) drawRect(LeanTrackColors.ScreenBackground, size = sz)
-            else drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders)
+            else drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders, crewState.lost)
         }
 
         var entered by remember { mutableStateOf(false) }
@@ -437,7 +437,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                 .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
                 .onSizeChanged { mapSize = Size(it.width.toFloat(), it.height.toFloat()) }
         ) {
-            LiveMap(fix, kmh, mapState, Modifier.fillMaxSize(), crewState.riders)
+            LiveMap(fix, kmh, mapState, Modifier.fillMaxSize(), crewState.riders, crewState.lost)
 
             CompositionLocalProvider(
                 LocalGlassTilt provides (lean / 45f).coerceIn(-1f, 1f),
