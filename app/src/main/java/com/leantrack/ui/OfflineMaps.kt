@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.leantrack.ui.theme.LeanTrackColors
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
