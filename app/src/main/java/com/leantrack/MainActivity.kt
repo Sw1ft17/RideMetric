@@ -89,6 +89,7 @@ import com.leantrack.ui.LiveMapState
 import com.leantrack.ui.RideDetailScreen
 import com.leantrack.ui.SettingsScreen
 import com.leantrack.ui.drawLiveMap
+import com.leantrack.ui.TileCache
 import com.leantrack.ui.formatClock
 import com.leantrack.ui.theme.GlassPanel
 import com.leantrack.ui.theme.LeanPrimaryButton
@@ -393,7 +394,12 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         val mapState = remember { LiveMapState() }
         var mapSize by remember { mutableStateOf(Size.Zero) }
         var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-        val backdrop: DrawScope.(Size) -> Unit = { sz -> drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders) }
+        val backdrop: DrawScope.(Size) -> Unit = { sz ->
+            // Blurring a second copy of the map in every panel is costly, so pause it while the map is busy.
+            TileCache.version.intValue
+            if (mapState.touching || TileCache.loading) drawRect(LeanTrackColors.ScreenBackground, size = sz)
+            else drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders)
+        }
 
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
@@ -448,7 +454,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         GlassPanel(
-                            modifier = Modifier.height(42.dp).animateContentSize(),
+                            modifier = Modifier.height(42.dp),
                             shape = CircleShape,
                             backdrop = backdrop,
                             backdropSize = mapSize,

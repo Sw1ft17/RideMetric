@@ -140,6 +140,10 @@ internal class MapProjection(
 internal object TileCache {
     private val memory = LruCache<String, ImageBitmap>(320)
     private val pending = HashSet<String>()
+    private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** True while downloads are queued or running. */
+    val loading: Boolean get() = synchronized(pending) { pending.isNotEmpty() }
     private val pool = Executors.newFixedThreadPool(8)
     private val main = Handler(Looper.getMainLooper())
 
@@ -175,6 +179,8 @@ internal object TileCache {
     fun get(ctx: Context, t: Tile): ImageBitmap? {
         val key = "${t.z}/${t.x}/${t.y}"
         memory.get(key)?.let { return it }
+        // Don't hammer a bad connection: wait before retrying a tile that just failed.
+        if (SystemClock.elapsedRealtime() - (failedAt[key] ?: -10_000L) < 5_000L) return null
         synchronized(pending) { if (!pending.add(key)) return null }
         val dir = File(ctx.applicationContext.cacheDir, if (useCarto) "tiles-carto-dark" else "tiles-osm")
         pool.execute {
@@ -192,9 +198,11 @@ internal object TileCache {
                 }
             } catch (e: Exception) {
                 android.util.Log.w("RideMetric", "tile $key failed: $e")
+                failedAt[key] = SystemClock.elapsedRealtime()
                 main.post { failures.intValue++ }
             } finally {
                 synchronized(pending) { pending.remove(key) }
+                main.postDelayed({ if (!loading) version.intValue++ }, 50)
             }
         }
         return null

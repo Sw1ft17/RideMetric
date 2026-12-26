@@ -1,5 +1,9 @@
 package com.leantrack.ui
 
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
 import com.leantrack.ride.RideRecorder
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
@@ -12,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -91,6 +94,9 @@ class LiveMapState {
     var rotationDeg by mutableFloatStateOf(0f)
 
     /** Extra zoom levels out while a recorded ride is moving. */
+    /** True while fingers are zooming or dragging the map. */
+    var touching by mutableStateOf(false)
+
     var rideZoomOut by mutableFloatStateOf(0f)
 
     /** Road route to the crew pin, as (lat, lon); empty until one is fetched. */
@@ -152,7 +158,12 @@ internal fun DrawScope.drawLiveMap(
         val shiftedTiles = proj.tiles().map { t ->
             Tile(t.z, t.x, t.y, Offset(t.at.x - pad, t.at.y - pad), t.size)
         }
-        drawTiles(ctx, shiftedTiles)
+        drawTiles(ctx, if (!isRotated) shiftedTiles else shiftedTiles.filter { t ->
+            val half = t.size / 2f
+            val p = a + rotateOffset(t.at + Offset(half, half) - a, rot)
+            val r = t.size * 0.71f
+            p.x > -r && p.x < mapSize.width + r && p.y > -r && p.y < mapSize.height + r
+        })
 
         fun screenAt(lat: Double, lon: Double): Offset = proj.at(lat, lon) - Offset(pad, pad)
 
@@ -359,25 +370,49 @@ internal fun LiveMap(
                 }
             }
         }.pointerInput(Unit) {
-            detectTransformGestures { centroid, panChange, zoomChange, rotationChange ->
-                val f = fixNow ?: return@detectTransformGestures
-                if (state.free == null) state.free = f
-                val base = Offset(size.width / 2f, size.height * 0.40f)
-                val old = state.manualZoom ?: autoNow
-                val new = (old + log2(zoomChange.toDouble())).coerceIn(2.0, 19.0)
-                val g = 2.0.pow(new - old).toFloat()
-
-                // Apply scale + rotation around gesture centroid, then pan.
-                val anchorBefore = base + state.pan
-                val rel = anchorBefore - centroid
-                val scaledAndRotated = rotateOffset(rel * g, rotationChange)
-                val anchorAfter = centroid + scaledAndRotated + panChange
-                state.pan = anchorAfter - base
-                state.manualZoom = new
-
-                val nextRot = normalizeHeadingDeg(state.rotationDeg + rotationChange)
-                // Gentle magnetic snap within 2° of North-up when twisting back.
-                state.rotationDeg = if (abs(nextRot) < 2f && abs(rotationChange) < 2.5f) 0f else nextRot
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                // Once a second finger lands, this gesture never drags: a lifting pinch used to drift the map.
+                var pinched = false
+                var dragged = Offset.Zero
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val down = event.changes.count { it.pressed }
+                        if (down == 0) break
+                        val f = fixNow ?: continue
+                        if (down >= 2) {
+                            pinched = true
+                            state.touching = true
+                            val old = state.manualZoom ?: autoNow
+                            val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
+                            val turn = event.calculateRotation()
+                            // Following: zoom around the rider. Dragged away: zoom around the fingers.
+                            if (state.free != null) {
+                                val base = Offset(size.width / 2f, size.height * 0.40f)
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                if (centroid != Offset.Unspecified) {
+                                    val rel = base + state.pan - centroid
+                                    state.pan = centroid + rotateOffset(rel * 2.0.pow(new - old).toFloat(), turn) - base
+                                }
+                            }
+                            state.manualZoom = new
+                            val nextRot = normalizeHeadingDeg(state.rotationDeg + turn)
+                            // Gentle magnetic snap within 2° of North-up when twisting back.
+                            state.rotationDeg = if (abs(nextRot) < 2f && abs(turn) < 2.5f) 0f else nextRot
+                        } else if (!pinched) {
+                            val move = event.calculatePan()
+                            dragged += move
+                            if (dragged.getDistance() > viewConfiguration.touchSlop) {
+                                state.touching = true
+                                if (state.free == null) state.free = f
+                                state.pan += move
+                            }
+                        }
+                    }
+                } finally {
+                    state.touching = false
+                }
             }
         }
     ) {
