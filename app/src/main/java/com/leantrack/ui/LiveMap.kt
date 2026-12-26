@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateCentroid
 import com.leantrack.ride.RideRecorder
+import com.leantrack.AppLog
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -378,6 +379,10 @@ internal fun LiveMap(
                 // Once a second finger lands, this gesture never drags: a lifting pinch used to drift the map.
                 var pinched = false
                 var dragged = Offset.Zero
+                // What to restore if a "drag" turns out to be the first finger of a pinch.
+                val freeBefore = state.free
+                val panBefore = state.pan
+                var dragStartedAt = 0L
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -385,6 +390,12 @@ internal fun LiveMap(
                         if (down == 0) break
                         val f = fixNow ?: continue
                         if (down >= 2) {
+                            if (!pinched && dragStartedAt != 0L &&
+                                event.changes.first().uptimeMillis - dragStartedAt < 250L
+                            ) {
+                                state.free = freeBefore
+                                state.pan = panBefore
+                            }
                             pinched = true
                             lastPinchAt = event.changes.first().uptimeMillis
                             state.touching = true
@@ -394,10 +405,13 @@ internal fun LiveMap(
                             // Following: zoom around the rider. Dragged away: zoom around the fingers.
                             if (state.free != null) {
                                 val base = Offset(size.width / 2f, size.height * 0.40f)
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                if (centroid != Offset.Unspecified) {
-                                    val rel = base + state.pan - centroid
-                                    state.pan = centroid + rotateOffset(rel * 2.0.pow(new - old).toFloat(), turn) - base
+                                // Scale about where the fingers were, then carry the map to where they are now.
+                                // Skipping that second step left the map drifting after quick pinches.
+                                val from = event.calculateCentroid(useCurrent = false)
+                                val to = event.calculateCentroid(useCurrent = true)
+                                if (from != Offset.Unspecified && to != Offset.Unspecified) {
+                                    val rel = base + state.pan - from
+                                    state.pan = to + rotateOffset(rel * 2.0.pow(new - old).toFloat(), turn) - base
                                 }
                             }
                             state.manualZoom = new
@@ -411,6 +425,7 @@ internal fun LiveMap(
                             // Give a second finger 120 ms to arrive before treating this as a drag.
                             if (held >= 120L && dragged.getDistance() > viewConfiguration.touchSlop) {
                                 state.touching = true
+                                if (dragStartedAt == 0L) dragStartedAt = event.changes.first().uptimeMillis
                                 if (state.free == null) state.free = f
                                 state.pan += move
                             }
@@ -418,6 +433,8 @@ internal fun LiveMap(
                     }
                 } finally {
                     state.touching = false
+                    if (pinched) AppLog.d("Map", "pinch end free=${state.free != null} pan=${state.pan.x.toInt()},${state.pan.y.toInt()} " +
+                        "zoom=${state.manualZoom} rot=${state.rotationDeg}")
                 }
             }
         }

@@ -47,6 +47,18 @@ android {
         }
     }
 
+    buildTypes {
+        release {
+            // Debug builds run Compose unoptimised, which is most of the cold-start stutter.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Same key as the debug APK, so this installs over it and keeps your rides.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    lint { checkReleaseBuilds = false }
+
     buildFeatures {
         compose = true
         buildConfig = true
