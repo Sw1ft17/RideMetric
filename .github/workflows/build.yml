@@ -47,7 +47,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2; do
-            if gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt; then
+            if gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-log.txt; then
               exit 0
             fi
             if [ "$attempt" -eq 1 ] && grep -q "Received status code 429" build-log.txt; then
@@ -69,4 +69,4 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: LeanTrack-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
