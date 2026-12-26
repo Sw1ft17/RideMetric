@@ -613,77 +613,73 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             if (showLeanHud) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(2.55f), contentAlignment = Alignment.BottomCenter) {
-                                    Canvas(Modifier.matchParentSize()) {
-                                        val w = 11.dp.toPx()
-                                        val radius = min(size.width / 2f, size.height) - w
-                                        val c = Offset(size.width / 2f, size.height - w * 0.65f)
-                                        val topLeft = c - Offset(radius, radius)
-                                        val box = Size(radius * 2f, radius * 2f)
-                                        val style = Stroke(w, cap = StrokeCap.Round)
-                                        drawArc(Color.White.copy(alpha = 0.12f), 180f, 180f, false, topLeft, box, style = style)
-                                        drawArc(leanColor, 270f, gaugeLean.coerceIn(-60f, 60f) * 1.5f, false, topLeft, box, style = style)
-                                        for (mark in floatArrayOf(-tickL, tickR)) {
-                                            val a = (270f + mark.coerceIn(-60f, 60f) * 1.5f) * PI.toFloat() / 180f
-                                            val dir = Offset(cos(a), sin(a))
-                                            drawLine(LeanTrackColors.GaugeTicks, c + dir * (radius - w * 0.85f), c + dir * (radius + w * 0.85f), 3.dp.toPx(), cap = StrokeCap.Round)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1.35f).aspectRatio(1.75f), contentAlignment = Alignment.BottomCenter) {
+                                        Canvas(Modifier.matchParentSize()) {
+                                            val w = 11.dp.toPx()
+                                            val radius = min(size.width / 2f, size.height) - w
+                                            val c = Offset(size.width / 2f, size.height - w * 0.65f)
+                                            val topLeft = c - Offset(radius, radius)
+                                            val box = Size(radius * 2f, radius * 2f)
+                                            val style = Stroke(w, cap = StrokeCap.Round)
+                                            drawArc(Color.White.copy(alpha = 0.12f), 180f, 180f, false, topLeft, box, style = style)
+                                            drawArc(leanColor, 270f, gaugeLean.coerceIn(-60f, 60f) * 1.5f, false, topLeft, box, style = style)
+                                            for (mark in floatArrayOf(-tickL, tickR)) {
+                                                val a = (270f + mark.coerceIn(-60f, 60f) * 1.5f) * PI.toFloat() / 180f
+                                                val dir = Offset(cos(a), sin(a))
+                                                drawLine(LeanTrackColors.GaugeTicks, c + dir * (radius - w * 0.85f), c + dir * (radius + w * 0.85f), 3.dp.toPx(), cap = StrokeCap.Round)
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                "${abs(lean).roundToInt()}°",
+                                                color = LeanTrackColors.LeanReadout,
+                                                fontSize = 40.sp,
+                                                fontWeight = FontWeight.Black
+                                            )
+                                            Text(
+                                                when {
+                                                    calibrating && calibrationSeconds > 0 -> "HOLD ${calibrationSeconds}s"
+                                                    calibrating -> "CALIBRATING…"
+                                                    !calibrated -> "TAP CALIBRATE"
+                                                    abs(lean) < 2f -> "UPRIGHT"
+                                                    lean > 0f -> "RIGHT"
+                                                    else -> "LEFT"
+                                                },
+                                                color = leanColor,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 1.sp
+                                            )
                                         }
                                     }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            "${abs(lean).roundToInt()}°",
-                                            color = LeanTrackColors.LeanReadout,
-                                            fontSize = 50.sp,
-                                            fontWeight = FontWeight.Black
-                                        )
-                                        Text(
-                                            when {
-                                                calibrating && calibrationSeconds > 0 -> "HOLD LEVEL · ${calibrationSeconds}s"
-                                                calibrating -> "CALIBRATING…"
-                                                !calibrated -> "TAP CALIBRATE"
-                                                abs(lean) < 2f -> "UPRIGHT"
-                                                lean > 0f -> "RIGHT"
-                                                else -> "LEFT"
-                                            },
-                                            color = leanColor,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.sp
-                                        )
+                                    Column(
+                                        Modifier.weight(1f).padding(start = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (showSpeedHud) {
+                                            TelemetryCell(
+                                                label = "SPEED",
+                                                value = if (kmh == null) "--" else "$shownKmh",
+                                                unit = "km/h",
+                                                emphasize = true
+                                            )
+                                            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                        }
+                                        Row(Modifier.fillMaxWidth()) {
+                                            TelemetryCell(
+                                                label = "MAX LEFT",
+                                                value = "${maxL.roundToInt()}°",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TelemetryCell(
+                                                label = "MAX RIGHT",
+                                                value = "${maxR.roundToInt()}°",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                }
-
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .background(LeanTrackColors.ScreenBackground.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TelemetryCell(
-                                        label = "MAX LEFT",
-                                        value = "${maxL.roundToInt()}°",
-                                        modifier = Modifier.weight(1f),
-                                        align = Alignment.Start
-                                    )
-                                    if (showSpeedHud) {
-                                        Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(alpha = 0.12f)))
-                                        TelemetryCell(
-                                            label = "SPEED",
-                                            value = if (kmh == null) "--" else "$shownKmh",
-                                            unit = "km/h",
-                                            emphasize = true,
-                                            modifier = Modifier.weight(1.25f),
-                                            align = Alignment.CenterHorizontally
-                                        )
-                                        Box(Modifier.width(1.dp).height(32.dp).background(Color.White.copy(alpha = 0.12f)))
-                                    }
-                                    TelemetryCell(
-                                        label = "MAX RIGHT",
-                                        value = "${maxR.roundToInt()}°",
-                                        modifier = Modifier.weight(1f),
-                                        align = Alignment.End
-                                    )
                                 }
                             } else if (showSpeedHud) {
                                 Row(
@@ -821,7 +817,7 @@ private fun TelemetryCell(
     align: Alignment.Horizontal = Alignment.CenterHorizontally
 ) {
     val valueSize = when {
-        emphasize -> 26.sp
+        emphasize -> 34.sp
         compact -> 17.sp
         else -> 20.sp
     }

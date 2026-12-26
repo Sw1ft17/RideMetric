@@ -207,72 +207,6 @@ private fun drawStatRow(c: Canvas, stats: List<Pair<String, String>>, y: Float) 
     }
 }
 
-/**
- * Puts each marker label where it covers neither the route, the other marker nor the
- * other label. If a route is too dense for that, a legend below the map is used.
- */
-private fun drawBlipLabels(
-    c: Canvas, route: List<Pair<Float, Float>>, rect: RectF, stroke: Float
-) {
-    val text = centered(android.graphics.Color.WHITE, 26f, true)
-    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(225, 18, 18, 22) }
-    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(170, 255, 255, 255); strokeWidth = 2f
-    }
-    // Sample along each segment so sparse GPS points can't slip under a label.
-    val samples = route.zipWithNext().flatMap { (a, b) ->
-        val n = (max(kotlin.math.abs(b.first - a.first), kotlin.math.abs(b.second - a.second)) / 8f).toInt() + 1
-        (0..n).map { k ->
-            a.first + (b.first - a.first) * k / n to a.second + (b.second - a.second) * k / n
-        }
-    }
-    val marks = listOf("Starting blip" to route.first(), "Finish blip" to route.last())
-    val used = mutableListOf<RectF>()
-    val placed = marks.map { (label, at) ->
-        val w = text.measureText(label) + 32f
-        val h = 48f
-        val spot = listOf(48f, 80f, 130f).asSequence().flatMap { d ->
-            listOf(0 to -1, 0 to 1, 1 to 0, -1 to 0, 1 to -1, -1 to -1, 1 to 1, -1 to 1)
-                .asSequence().map { (dx, dy) ->
-                    val cx = at.first + dx * (d + w / 2f)
-                    val cy = at.second + dy * (d + h / 2f)
-                    RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
-                }
-        }.firstOrNull { r ->
-            val grown = RectF(r).apply { inset(-stroke, -stroke) }
-            rect.contains(r) && used.none { RectF.intersects(it, r) } &&
-                samples.none { grown.contains(it.first, it.second) } &&
-                marks.none { grown.contains(it.second.first, it.second.second) }
-        }
-        spot?.let { used.add(it) }
-        spot
-    }
-    if (placed.all { it != null }) {
-        placed.forEachIndexed { i, r ->
-            val (label, at) = marks[i]
-            val box = r!!
-            val tx = at.first.coerceIn(box.left, box.right)
-            val ty = at.second.coerceIn(box.top, box.bottom)
-            val len = kotlin.math.hypot(tx - at.first, ty - at.second)
-            if (len > 24f) c.drawLine(
-                at.first + (tx - at.first) * 22f / len, at.second + (ty - at.second) * 22f / len, tx, ty, line
-            )
-            c.drawRoundRect(box, 24f, 24f, bg)
-            c.drawText(label, box.centerX(), box.centerY() + 9f, text)
-        }
-    } else {
-        // Legend keys match the markers: filled = start, ringed white = finish.
-        val y = rect.bottom + 36f
-        listOf(rect.centerX() - 130f, rect.centerX() + 130f).forEachIndexed { i, cx ->
-            c.drawRoundRect(RectF(cx - 118f, y - 26f, cx + 118f, y + 26f), 26f, 26f, bg)
-            c.drawCircle(cx - 92f, y, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (i == 0) 0xFFFF5514.toInt() else android.graphics.Color.WHITE
-            })
-            c.drawText(marks[i].first, cx + 14f, y + 9f, text)
-        }
-    }
-}
-
 // ── Route drawing ────────────────────────────────────────────────────────────
 
 private fun drawGradientRoute(
@@ -347,28 +281,52 @@ private fun drawGradientRoute(
         c.drawLine(x0, y0, x1, y1, p)
     }
 
-    // Start / end dots
-    val (sx0, sy0) = pt(0)
-    val (ex, ey) = pt(points.lastIndex)
-    val startColor = when (opt.colorMode) {
-        RouteColorMode.GRADIENT -> speedColor(speeds.first(), minSpd, maxSpd)
-        RouteColorMode.WHITE -> android.graphics.Color.WHITE
-        RouteColorMode.BLACK -> android.graphics.Color.rgb(80, 80, 90)
-        RouteColorMode.ORANGE -> android.graphics.Color.rgb(255, 85, 20)
+    // Start / finish icon badges
+    var (ax, ay) = pt(0)
+    var (bx, by) = pt(points.lastIndex)
+    // Loop rides start and end at about the same spot: sit the badges side by side.
+    if (kotlin.math.hypot(bx - ax, by - ay) < BADGE_R * 2f + 6f) {
+        val mx = (ax + bx) / 2f
+        val my = (ay + by) / 2f
+        ax = mx - BADGE_R - 4f; bx = mx + BADGE_R + 4f
+        ay = my; by = my
     }
-    val endColor = when (opt.colorMode) {
-        RouteColorMode.GRADIENT -> speedColor(speeds.last(), minSpd, maxSpd)
-        else -> startColor
+    drawBlip(c, ax, ay, finish = false)
+    drawBlip(c, bx, by, finish = true)
+}
+
+private const val BADGE_R = 30f
+
+/** Dark badge with a rim, matching the peak markers on the ride map: play = start, checkered flag = finish. */
+private fun drawBlip(c: Canvas, x: Float, y: Float, finish: Boolean) {
+    val orange = android.graphics.Color.rgb(255, 85, 20)
+    val white = android.graphics.Color.WHITE
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(14, 14, 18) }
+    c.drawCircle(x, y, BADGE_R, fill)
+    fill.style = Paint.Style.STROKE
+    fill.strokeWidth = 5f
+    fill.color = if (finish) white else orange
+    c.drawCircle(x, y, BADGE_R, fill)
+
+    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = white }
+    if (!finish) {
+        val play = Path().apply {
+            moveTo(x - 8f, y - 13f); lineTo(x + 14f, y); lineTo(x - 8f, y + 13f); close()
+        }
+        c.drawPath(play, ink)
+    } else {
+        // Pole, then a 4 x 3 checkered flag.
+        ink.strokeWidth = 3.5f
+        ink.strokeCap = Paint.Cap.ROUND
+        c.drawLine(x - 12f, y - 15f, x - 12f, y + 17f, ink)
+        val cell = 6.5f
+        for (col in 0..3) for (row in 0..2) {
+            ink.color = if ((col + row) % 2 == 0) white else orange
+            val left = x - 10f + col * cell
+            val top = y - 14f + row * cell
+            c.drawRect(left, top, left + cell, top + cell, ink)
+        }
     }
-    c.drawCircle(sx0, sy0, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = startColor })
-    c.drawCircle(sx0, sy0, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.WHITE
-    })
-    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
-    c.drawCircle(ex, ey, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 6f; color = endColor
-    })
-    drawBlipLabels(c, points.indices.map { pt(it) }, rect, stroke)
 }
 
 /** Blue (slow) → cyan → yellow → orange → red (fast). */
