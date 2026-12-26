@@ -371,13 +371,11 @@ internal fun LiveMap(
                 }
             }
         }.pointerInput(Unit) {
-            var lastPinchAt = 0L
             awaitEachGesture {
                 val first = awaitFirstDown(requireUnconsumed = false)
-                // Between quick pinches one finger lands early; that is not a drag.
-                val justPinched = first.uptimeMillis - lastPinchAt < 350L
-                // Once a second finger lands, this gesture never drags: a lifting pinch used to drift the map.
                 var pinched = false
+                var dragging = false
+                var lastTwoAt = 0L
                 var dragged = Offset.Zero
                 // What to restore if a "drag" turns out to be the first finger of a pinch.
                 val freeBefore = state.free
@@ -397,7 +395,9 @@ internal fun LiveMap(
                                 state.pan = panBefore
                             }
                             pinched = true
-                            lastPinchAt = event.changes.first().uptimeMillis
+                            dragging = false
+                            dragged = Offset.Zero
+                            lastTwoAt = event.changes.first().uptimeMillis
                             state.touching = true
                             val old = state.manualZoom ?: autoNow
                             val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
@@ -418,14 +418,18 @@ internal fun LiveMap(
                             val nextRot = normalizeHeadingDeg(state.rotationDeg + turn)
                             // Gentle magnetic snap within 2° of North-up when twisting back.
                             state.rotationDeg = if (abs(nextRot) < 2f && abs(turn) < 2.5f) 0f else nextRot
-                        } else if (!pinched && !justPinched) {
+                        } else {
+                            val now = event.changes.first().uptimeMillis
+                            // Fingers never lift at exactly the same moment: ignore the last one briefly.
+                            if (pinched && now - lastTwoAt < 150L) continue
                             val move = event.calculatePan()
                             dragged += move
-                            val held = event.changes.first().uptimeMillis - first.uptimeMillis
-                            // Give a second finger 120 ms to arrive before treating this as a drag.
-                            if (held >= 120L && dragged.getDistance() > viewConfiguration.touchSlop) {
+                            if (!dragging && dragged.getDistance() > viewConfiguration.touchSlop) {
+                                dragging = true
+                                if (dragStartedAt == 0L) dragStartedAt = now
+                            }
+                            if (dragging) {
                                 state.touching = true
-                                if (dragStartedAt == 0L) dragStartedAt = event.changes.first().uptimeMillis
                                 if (state.free == null) state.free = f
                                 state.pan += move
                             }
