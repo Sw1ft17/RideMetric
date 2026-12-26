@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -460,6 +461,12 @@ internal fun LiveMap(
                 val freeBefore = state.free
                 val panBefore = state.pan
                 var dragStartedAt = 0L
+                // Where the pinch landed; held still until the set of fingers changes.
+                var pinchAt = Offset.Zero
+                var pinchIds = emptySet<PointerId>()
+                // Twisting only counts once it's clearly on purpose.
+                var twist = 0f
+                var rawRot: Float? = null
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -475,18 +482,35 @@ internal fun LiveMap(
                             }
                             pinched = true
                             state.touching = true
+                            val fingers = event.changes.filter { it.pressed }
+                            val ids = fingers.mapTo(HashSet()) { it.id }
+                            if (ids != pinchIds) {
+                                pinchIds = ids
+                                pinchAt = fingers.fold(Offset.Zero) { sum, c -> sum + c.position } / fingers.size.toFloat()
+                            }
                             val old = state.manualZoom ?: autoNow
                             val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
-                            val turn = event.calculateRotation()
-                            // Always zoom and turn about the same screen point, never about the fingers,
-                            // so pinching cannot move the map sideways. While following, that point is the rider.
+
+                            val step = event.calculateRotation()
+                            twist += step
+                            if (rawRot == null && abs(twist) > 10f) rawRot = state.rotationDeg
+                            var turn = 0f
+                            rawRot?.let {
+                                val raw = normalizeHeadingDeg(it + step)
+                                rawRot = raw
+                                // Gentle magnetic snap within 2° of North-up when twisting back.
+                                val next = if (abs(raw) < 2f) 0f else raw
+                                turn = normalizeHeadingDeg(next - state.rotationDeg)
+                                state.rotationDeg = next
+                            }
+
+                            // Dragged away: the spot the pinch landed on stays put. Finger movement is
+                            // ignored, so the map can't slide. Following: everything turns about the rider.
                             if (state.free != null) {
-                                state.pan = rotateOffset(state.pan * 2.0.pow(new - old).toFloat(), turn)
+                                val q = pinchAt - Offset(size.width / 2f, size.height * 0.40f)
+                                state.pan = q + rotateOffset((state.pan - q) * 2.0.pow(new - old).toFloat(), turn)
                             }
                             state.manualZoom = new
-                            val nextRot = normalizeHeadingDeg(state.rotationDeg + turn)
-                            // Gentle magnetic snap within 2° of North-up when twisting back.
-                            state.rotationDeg = if (abs(nextRot) < 2f && abs(turn) < 2.5f) 0f else nextRot
                         } else if (!pinched) {
                             // After a pinch, lift both fingers before dragging. The next touch drags at once.
                             val now = event.changes.first().uptimeMillis
