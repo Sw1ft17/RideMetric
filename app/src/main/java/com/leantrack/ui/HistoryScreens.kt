@@ -1,5 +1,7 @@
 package com.leantrack.ui
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
@@ -199,14 +201,34 @@ private fun Legend(mode: HeatMode, modifier: Modifier = Modifier) {
     )
     Row(
         modifier.glass(RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         for ((c, label) in items) {
             Box(Modifier.width(10.dp).height(10.dp).background(c, RoundedCornerShape(5.dp)))
-            Text(label, color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
+            Text(label, Modifier.padding(start = 4.dp), color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
         }
         if (mode == HeatMode.SPEED) Text("km/h", color = LeanTrackColors.UnitLabel, fontSize = 9.sp, maxLines = 1)
+    }
+}
+
+/** A labelled button that drops its content down when tapped. */
+@Composable
+private fun CollapsiblePanel(title: String, open: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), 0.9f)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, Modifier.weight(1f), color = LeanTrackColors.CrispWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(if (open) "▲" else "▼", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
+        }
+        AnimatedVisibility(open) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = content
+            )
+        }
     }
 }
 
@@ -657,7 +679,6 @@ private fun RouteView(
             }
         }
     }
-    if (heatMapEnabled) Legend(mode, Modifier.align(Alignment.TopStart).padding(8.dp))
     Row(
         Modifier.align(Alignment.TopEnd).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -720,6 +741,8 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     var confirmDelete by remember(id) { mutableStateOf(false) }
     var menuOpen by remember(id) { mutableStateOf(false) }
     var showShareOverlay by remember(id) { mutableStateOf(false) }
+    var telemetryOpen by remember(id) { mutableStateOf(false) }
+    var elevationOpen by remember(id) { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
     BackHandler { if (showShareOverlay) showShareOverlay = false else onBack() }
@@ -801,13 +824,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                 val sample = ride.points[telemetryIndex.coerceIn(ride.points.indices)]
                 val gLabel = String.format(Locale.US, "%.2f", sample.longitudinalG)
                 val latG = kotlin.math.tan(Math.toRadians(sample.lean.toDouble())).toFloat().coerceIn(-2f, 2f)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .glass(RoundedCornerShape(18.dp), 0.9f)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                CollapsiblePanel("TELEMETRY", telemetryOpen, { telemetryOpen = !telemetryOpen }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(
                             Modifier.weight(1f),
@@ -899,8 +916,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                 }
                 val minElev = elevationPoints.minOf { it.altitudeM }
                 val maxElev = elevationPoints.maxOf { it.altitudeM }
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), 0.9f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("ELEVATION PROFILE", color = LeanTrackColors.CrispWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                CollapsiblePanel("ELEVATION PROFILE", elevationOpen, { elevationOpen = !elevationOpen }) {
                     Canvas(Modifier.fillMaxWidth().height(90.dp)) {
                         val span = (maxElev - minElev).coerceAtLeast(1f)
                         val step = size.width / (elevationPoints.size - 1).coerceAtLeast(1)
@@ -938,6 +954,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             } else {
                 Text("Route heat map disabled in Settings", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
             }
+            if (heatMapEnabled) Legend(heat, Modifier.fillMaxWidth())
             Box(
                 Modifier
                     .fillMaxWidth()
