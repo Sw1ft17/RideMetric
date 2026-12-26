@@ -1,70 +1,30 @@
 # RideMetric
 
-Motorcycle lean angle, speed, and G-G telemetry for Android. Mount your phone on the bars, calibrate, and ride: RideMetric shows real-time lean angle, GPS speed, estimated G-force load, and a live map, then records rides for route and telemetry review.
+A motorcycle riding companion for Android that tracks your lean angle, speed and G-forces, records your rides, and turns them into images you can share.
 
-> **Status: Alpha (`v0.0.3`).** Lean angle and GPS-derived G estimates are experimental and have not yet been fully validated at speed. Do not operate RideMetric while riding.
+## Purpose
 
-## New in 0.0.3
-
-- LeanTrack is now **RideMetric**, with a new logo
-- **Ride Activity sharing** has a fourth *Top Speed Hero* layout, start and finish icons on the route, a Max lean on/off toggle, and orange as the default route color
-- Tidier dashboard, grouped Settings screen, and an animated transition into sharing
+RideMetric lets you look back on how you rode: where you went, how fast, and how far you leaned.
 
 ## Features
 
-- **Live lean gauge** with left/right arc, `UPRIGHT` dead zone, and persistent `MAX L` / `MAX R` markers
-- **Mount calibration** for handlebar mounts: hold the bike upright facing you for 5 seconds; bias is saved on the device
-- **Live G-G load strip** with mini reticle, lateral G (from lean angle), signed longitudinal G (from GPS speed changes), and combined total G
-- **Live map** following your position with heading arrow, lean-colored trail, pinch-zoom, two-finger rotation, fading compass, and recenter control
-- **Advanced Textures** (`Settings -> Appearance`): real GPU backdrop blur (`RenderEffect` / `Modifier.blur`) with dark smoked tint and hairline rims on Android 12+, clean translucent fallback on older Android versions, or solid surfaces when turned off
-- **Crew Up (optional multiplayer)** via Supabase Realtime Broadcast & Presence: host or join a 6-character room code to see riders live on the map with speed and lean
-- **Ride recording & history**: manual start/stop plus automatic start above `15 km/h` and stop after 3 minutes stopped, personal-best badges, and clean ride summaries
-- **Ride Detail telemetry**: grouped stats card, scrollable layout, side-by-side Speed / Lean / GPS G chart with timeline scrubber, compact G-G reticle, and interactive route map (`LEAN` or `SPEED` heat modes) with peak markers
-- **Ride Activity sharing**: 1080×1920 (9:16) story images with four layouts (Route, Map, Max Lean Hero, Top Speed Hero); route in Orange, Speed gradient, White or Black; optional Max lean and Shadow (off by default); save, copy or share as PNG
-- **Elevation profile and CSV export**: ascent, descent and elevation range per ride, plus telemetry CSV sharing
-- **On-device diagnostics**: view and copy live Crew Up, GPS, and error logs from Settings or Crew Up
+- **Live dashboard** with lean angle, speed, G-force and a map
+- **Ride recording** that starts manually or automatically
+- **Ride history** with routes, stats and personal bests
+- **Ride sharing** with four layouts for social media stories
+- **Crew Up** to see your friends on the map during a group ride
 
-## How telemetry is measured
+## How to use
 
-- **Lean angle** fuses the gyroscope (fast response) with the accelerometer when stationary and GPS speed + turn rate while moving.
-- **Longitudinal G** is estimated from recorded GPS speed changes rather than a calibrated raw accelerometer stream; older ride files load safely with missing new fields defaulting to `0`.
-- **Lateral G** is derived from the current lean angle (`tan(lean)`).
+1. Install the APK and allow location and notification access.
+2. Mount your phone securely on the handlebars.
+3. Hold the bike upright and tap **Calibrate**.
+4. Tap **Start ride**, or just ride and let it start on its own.
+5. Tap **Stop ride** when you're done.
+6. Open **History** to review the ride, then tap **Share** to create an image.
 
-## Install
-
-RideMetric is sideloaded. Download the APK from the latest release (or the `RideMetric-apk` GitHub Actions artifact), allow installs from your browser, and open it. Grant **precise location** and notification permissions when prompted.
-
-## Build from source
-
-- Kotlin, Jetpack Compose (`compose-bom:2024.12.01`), `minSdk 26`, `targetSdk 35`, `compileSdk 36`
-- Dependencies: AndroidX Compose / Activity, Supabase Kotlin SDK (`auth-kt`, `realtime-kt`), Ktor OkHttp client, `kotlinx-serialization-json`
-- Built via GitHub Actions (`.github/workflows/build.yml`) using Gradle 8.12 and JDK 17
-
-### Optional GitHub Actions secrets
-
-| Secret | Purpose |
-| --- | --- |
-| `CARTO_KEY` | Enables CARTO dark map tiles. When unset, RideMetric falls back to darkened OpenStreetMap tiles. |
-| `SUPABASE_URL` | Supabase project URL for Crew Up multiplayer. |
-| `SUPABASE_KEY` | Supabase **anon/publishable** client key only (never `service_role`). See `supabase_crew_setup.sql` for optional Realtime RLS policies. |
-
-Solo mode works normally without any secrets configured.
-
-## Known limitations
-
-- Lean accuracy and GPS-derived G estimates still need real-world validation at speed
-- Auto-start and auto-stop run while the app is open
-- Metric units only for now
-- No GPX export yet
-
-## Upgrading from LeanTrack
-
-The app ID is still `com.leantrack`, so an APK signed with the same key installs over the old app and keeps your rides. Newly saved share images go to `Pictures/RideMetric`.
-
-## Credits
-
-Map data © OpenStreetMap contributors. Map tiles © CARTO.
+For group rides, tap **Crew**, then host a room or join one with a code.
 
 ## Safety
 
-RideMetric is alpha software and not a safety device. Keep your eyes on the road and review telemetry only after stopping.
+Set everything up before you ride and check your stats only after you stop. Lean angle and G-force readings are estimates, and RideMetric is not a safety device.
