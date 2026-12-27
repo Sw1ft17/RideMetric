@@ -246,7 +246,7 @@ internal object TileCache {
                     if (saved) savedKeys.add(key) else savedKeys.remove(key)
                     memory.put(key, (if (saved) recolor(bmp) else bmp).asImageBitmap())
                     arrivals[key] = SystemClock.elapsedRealtime()
-                    main.post { version.intValue++ }
+                    main.post { failures.intValue = 0; version.intValue++ }
                 }
             } catch (e: Exception) {
                 android.util.Log.w("RideMetric", "tile $key failed: $e")

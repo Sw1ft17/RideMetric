@@ -66,6 +66,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -558,6 +561,36 @@ private fun PeakLegendBadge(kind: Peak, modifier: Modifier = Modifier) {
     }
 }
 
+/** Its own composable, so a tile arriving redraws this line and not the whole ride screen. */
+@Composable
+private fun MapCredit() {
+    Text(MapAttribution, Modifier.fillMaxWidth().padding(end = 6.dp), color = LeanTrackColors.MutedSteel,
+        fontSize = 8.sp, textAlign = TextAlign.End, maxLines = 1)
+}
+
+/** Joins the route into one path per run of colour, skipping points closer than 2 px to the last one. */
+private fun buildRoutePaths(count: Int, at: (Int) -> Offset, colorAt: (Int) -> Color): List<Pair<Color, Path>> {
+    val runs = ArrayList<Pair<Color, Path>>()
+    if (count < 2) return runs
+    var last = at(0)
+    var length = 0
+    for (i in 1 until count) {
+        val p = at(i)
+        val color = colorAt(i)
+        val sameColor = runs.isNotEmpty() && runs.last().first == color
+        if (sameColor && i < count - 1 && (p - last).getDistance() < 2f) continue
+        // Start a new path on a colour change, and keep each path short.
+        if (!sameColor || length >= 200) {
+            runs.add(color to Path().apply { moveTo(last.x, last.y) })
+            length = 0
+        }
+        runs.last().second.lineTo(p.x, p.y)
+        length++
+        last = p
+    }
+    return runs
+}
+
 @Composable
 private fun RouteView(
     points: List<RidePoint>,
@@ -597,10 +630,29 @@ private fun RouteView(
         spreadMarkers(markers.map { screenPos(proj.at(it.index)) }, minMarkerGap)
     }
 
+    // The route is built into paths once per view, so drawing it costs a few calls instead of thousands.
+    val route = remember(proj, mode, heatMapEnabled, extraPad) {
+        buildRoutePaths(points.size, { proj.at(it) - Offset(extraPad, extraPad) }) { i ->
+            if (!heatMapEnabled) LeanTrackColors.TelemetryCyan else when (mode) {
+                HeatMode.LEAN -> leanColorFor(points[i].lean)
+                HeatMode.SPEED -> speedColor(points[i].kmh, topKmh)
+            }
+        }
+    }
+
     Box(modifier) {
+    // Map tiles have their own layer: a tile arriving on a slow connection repaints only the map.
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+        rotate(degrees = rotationDeg, pivot = screenCenter) {
+            drawTiles(ctx, tiles.map { t ->
+                Tile(t.z, t.x, t.y, Offset(t.at.x - extraPad, t.at.y - extraPad), t.size)
+            })
+        }
+    }
     Canvas(
         Modifier
             .fillMaxSize()
+            .graphicsLayer()
             .onSizeChanged { boxSize = it }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, panChange, zoomChange, rotationChange ->
@@ -636,30 +688,11 @@ private fun RouteView(
             }
     ) {
         rotate(degrees = rotationDeg, pivot = screenCenter) {
-            val shiftedTiles = tiles.map { t ->
-                Tile(t.z, t.x, t.y, Offset(t.at.x - extraPad, t.at.y - extraPad), t.size)
-            }
-            drawTiles(ctx, shiftedTiles)
-            if (points.size >= 2) {
-                val stroke = 5.dp.toPx()
-                val off = Offset(extraPad, extraPad)
-                for (i in 0 until points.size - 1) {
-                    drawLine(
-                        LeanTrackColors.ScreenBackground.copy(alpha = 0.85f),
-                        proj.at(i) - off,
-                        proj.at(i + 1) - off,
-                        strokeWidth = stroke + 4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-                for (i in 0 until points.size - 1) {
-                    val color = if (!heatMapEnabled) LeanTrackColors.TelemetryCyan else when (mode) {
-                        HeatMode.LEAN -> leanColorFor(points[i + 1].lean)
-                        HeatMode.SPEED -> speedColor(points[i + 1].kmh, topKmh)
-                    }
-                    drawLine(color, proj.at(i) - off, proj.at(i + 1) - off, strokeWidth = stroke, cap = StrokeCap.Round)
-                }
-            }
+            val stroke = 5.dp.toPx()
+            val edge = Stroke(stroke + 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            for ((_, path) in route) drawPath(path, LeanTrackColors.ScreenBackground.copy(alpha = 0.85f), style = edge)
+            for ((color, path) in route) drawPath(path, color, style = line)
         }
         if (selectedTelemetryIndex in points.indices) {
             val cursor = screenPos(proj.at(selectedTelemetryIndex))
@@ -842,8 +875,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                         .clickable { showReplay = true }.padding(horizontal = 16.dp, vertical = 9.dp)
                 )
             }
-            Text(MapAttribution, Modifier.fillMaxWidth().padding(end = 6.dp), color = LeanTrackColors.MutedSteel,
-                fontSize = 8.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+            MapCredit()
             if (heatMapEnabled) Legend(heat, Modifier.fillMaxWidth())
             val sel = selected
             if (sel == null) {
