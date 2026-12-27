@@ -108,7 +108,10 @@ internal fun replayCamera(ride: Ride, t: Float, total: Float, window: Float, wid
         lat += (a.lat + (b.lat - a.lat) * m.f) / 9
         lon += (a.lon + (b.lon - a.lon) * m.f) / 9
     }
-    val edge = (minOf(t, total - t) / minOf(window * 2.5f, total * 0.25f)).coerceIn(0f, 1f)
+    // Dive in quickly so the rider is still near the start, and pull out more gently at the end.
+    val diveIn = t / minOf(window, total * 0.1f)
+    val pullOut = (total - t) / minOf(window * 2.5f, total * 0.25f)
+    val edge = minOf(diveIn, pullOut).coerceIn(0f, 1f)
     val dive = (edge * edge * (3f - 2f * edge)).toDouble()
     val zoom = fit + (close - fit) * dive
     // How much of the route's middle is left in the aim. It shrinks as fast as the map grows,
