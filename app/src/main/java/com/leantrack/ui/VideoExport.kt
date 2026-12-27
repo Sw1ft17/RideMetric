@@ -131,7 +131,7 @@ internal class VideoJob {
                 val canvas = input.lockHardwareCanvas()
                 try {
                     scope.draw(Density(density), LayoutDirection.Ltr, Canvas(canvas), Size(W.toFloat(), H.toFloat())) {
-                        drawReplayMap(ctx, ride, t, total, window, marks, bySpeed, photo, animateTiles = false)
+                        drawReplayMap(ctx, ride, t, total, window, marks, photo, animateTiles = false)
                         val now = momentAt(ride, t)
                         drawHud(now.kmh, now.lean, km[now.index], topKmh, bySpeed, gauge)
                     }

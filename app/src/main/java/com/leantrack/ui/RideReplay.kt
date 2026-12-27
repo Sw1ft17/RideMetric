@@ -120,10 +120,8 @@ internal fun replayCamera(ride: Ride, t: Float, total: Float, window: Float, wid
     return FollowProjection(lat + (midLat - lat) * away, lon + (midLon - lon) * away, zoom, width, height, width / 2f, height * 0.45f)
 }
 
-internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: Float, window: Float, marks: List<Highlight>, bySpeed: Boolean, photo: ImageBitmap?, animateTiles: Boolean = true) {
+internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: Float, window: Float, marks: List<Highlight>, photo: ImageBitmap?, animateTiles: Boolean = true) {
     val pts = ride.points
-    fun tone(kmh: Float, lean: Float) = if (bySpeed) speedFade(kmh) else leanFade(lean)
-
     val proj = replayCamera(ride, t, total, window, size.width, size.height)
     fun at(i: Int) = proj.at(pts[i].lat, pts[i].lon)
 
@@ -135,22 +133,21 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     val from = at(now.index)
     val me = from + (at(minOf(now.index + 1, pts.lastIndex)) - from) * now.f
     for (i in 1..now.index) {
-        val c = tone(pts[i].kmh, pts[i].lean)
+        val c = speedFade(pts[i].kmh)
         if (i > now.index - 25) drawLine(c.copy(alpha = 0.012f * (i - now.index + 25)), at(i - 1), at(i), width * 3f, StrokeCap.Round)
         drawLine(c, at(i - 1), at(i), width, StrokeCap.Round)
     }
-    val colour = tone(now.kmh, now.lean)
+    // The trail, dot and photo border all follow speed.
+    val colour = speedFade(now.kmh)
     drawLine(colour, from, me, width, StrokeCap.Round)
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
-    val ring = speedFade(now.kmh)
     if (photo == null) {
         drawCircle(colour.copy(alpha = 0.25f), 22.dp.toPx(), me)
-        drawCircle(ring, 10.dp.toPx(), me)
-        drawCircle(colour, 6.dp.toPx(), me)
+        drawCircle(colour, 10.dp.toPx(), me)
     } else {
         val radius = 18.dp.toPx()
-        drawCircle(ring.copy(alpha = 0.25f), radius * 1.65f, me)
-        drawCircle(ring, radius + 3.5.dp.toPx(), me)
+        drawCircle(colour.copy(alpha = 0.25f), radius * 1.65f, me)
+        drawCircle(colour, radius + 3.5.dp.toPx(), me)
         clipPath(Path().apply { addOval(Rect(me, radius)) }) {
             drawImage(photo, dstOffset = IntOffset((me.x - radius).roundToInt(), (me.y - radius).roundToInt()),
                 dstSize = IntSize((radius * 2).roundToInt(), (radius * 2).roundToInt()))
@@ -358,7 +355,7 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).clipToBounds()) {
             val making = progress
             // The on-screen map rests while exporting, so it doesn't compete for tiles.
-            if (making == null) Canvas(Modifier.fillMaxSize()) { drawReplayMap(ctx, ride, t, total, window, marks, bySpeed, photo) }
+            if (making == null) Canvas(Modifier.fillMaxSize()) { drawReplayMap(ctx, ride, t, total, window, marks, photo) }
             else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Making your video  ${(making * 100).toInt()}%", color = LeanTrackColors.CrispWhite, fontSize = 15.sp)
                 Spacer(Modifier.height(12.dp))
