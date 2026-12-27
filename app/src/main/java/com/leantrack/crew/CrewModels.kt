@@ -15,7 +15,10 @@ data class CrewTelemetryPacket(
     val timestampMs: Long = System.currentTimeMillis(),
     val pinLat: Double? = null,
     val pinLon: Double? = null,
-    val pinAtMs: Long = 0L
+    val pinAtMs: Long = 0L,
+    /** Sent only by the crew host: who may not pin, and pins the host removed. */
+    val blocked: List<String>? = null,
+    val cleared: Map<String, Long>? = null
 )
 
 /** Realtime presence payload tracked while a rider is connected to a room. */
@@ -25,7 +28,8 @@ data class CrewPresenceState(
     val name: String,
     val joinedAtMs: Long = System.currentTimeMillis(),
     val accent: Int? = null,
-    val photo: String? = null
+    val photo: String? = null,
+    val host: Boolean = false
 )
 
 enum class CrewConnectionStatus {
@@ -60,5 +64,7 @@ data class CrewUiState(
     val statusMessage: String = "Optional multiplayer via Supabase Realtime",
     val riders: List<CrewRider> = emptyList(),
     val lost: List<LostRider> = emptyList(),
-    val hasLocalGps: Boolean = false
+    val hasLocalGps: Boolean = false,
+    val hostId: String? = null,
+    val blocked: Set<String> = emptySet()
 )

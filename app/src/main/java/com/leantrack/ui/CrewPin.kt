@@ -14,6 +14,7 @@ import com.leantrack.Cue
 import com.leantrack.Options
 import com.leantrack.Voice
 import com.leantrack.crew.CrewRider
+import com.leantrack.crew.PinNav
 import com.leantrack.ui.theme.LeanTrackColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,9 +24,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.hypot
 
-/** The newest pin dropped by anyone in the crew. */
-internal fun crewPin(riders: List<CrewRider>): CrewRider? =
-    riders.filter { it.pinLat != null && it.pinLon != null }.maxByOrNull { it.pinAtMs }
+/** The pin this rider is heading to: their chosen one, otherwise the newest. */
+internal fun crewPin(riders: List<CrewRider>): CrewRider? = PinNav.active(riders)
 
 internal fun metersBetween(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Float {
     val out = FloatArray(1)
@@ -43,7 +43,6 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
         val lat = pin?.pinLat ?: return@LaunchedEffect
         val lon = pin?.pinLon ?: return@LaunchedEffect
         var last = 0L
-        var arrived = false
         val spoken = HashSet<Pair<Double, Double>>()
         state.turns = emptyList()
         while (true) {
@@ -54,10 +53,6 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
                 fetchRoute(f.lat, f.lon, lat, lon)?.let { state.route = it.first; state.turns = it.second }
             }
             if (f != null && pin?.isSelf != true) {
-                if (!arrived && metersBetween(f.lat, f.lon, lat, lon) < 40f) {
-                    arrived = true
-                    Voice.say(Cue.ARRIVE, "You have reached the pin")
-                }
                 val turn = state.turns.firstOrNull { it.first !in spoken && metersBetween(f.lat, f.lon, it.first.first, it.first.second) < 200f }
                 if (turn != null) {
                     spoken.add(turn.first)
@@ -118,7 +113,6 @@ internal fun DrawScope.drawPinRoute(
     route: List<Pair<Double, Double>>,
     me: LiveFix,
     pin: CrewRider,
-    drop: Float,
     at: (Double, Double) -> Offset
 ) {
     val end = at(pin.pinLat!!, pin.pinLon!!)
@@ -151,12 +145,4 @@ internal fun DrawScope.drawPinRoute(
         }
         next -= len
     }
-    // Shadow stays on the spot while the pin falls onto it.
-    drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.7f), 3.dp.toPx() + 4.dp.toPx() * drop, end)
-    val tip = end - Offset(0f, (1f - drop) * 120.dp.toPx())
-    val head = tip - Offset(0f, 24.dp.toPx())
-    drawLine(LeanTrackColors.CrispWhite, tip, head, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-    drawCircle(LeanTrackColors.ScreenBackground, 13.dp.toPx(), head)
-    drawCircle(LeanTrackColors.ApexOrangeRed, 11.dp.toPx(), head)
-    drawCircle(LeanTrackColors.CrispWhite, 4.dp.toPx(), head)
 }

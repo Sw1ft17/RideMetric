@@ -247,7 +247,9 @@ fun CrewScreen(onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(riding, key = { it.riderId }) { rider ->
-                    Box(Modifier.animateItem()) { CrewRiderRow(rider) }
+                    Box(Modifier.animateItem()) { CrewRiderRow(rider, rider.riderId == ui.hostId,
+                        allowed = rider.riderId !in ui.blocked,
+                        manage = !rider.isSelf && ui.riders.any { it.isSelf && it.riderId == ui.hostId }) }
                 }
                 if (ui.lost.isNotEmpty()) item(key = "lost-label") {
                     Box(Modifier.animateItem()) { SectionLabel("Last seen") }
@@ -346,7 +348,7 @@ private fun crewSwap() =
         .togetherWith(fadeOut(tween(150)))
 
 @Composable
-private fun CrewRiderRow(rider: CrewRider) {
+private fun CrewRiderRow(rider: CrewRider, host: Boolean, allowed: Boolean, manage: Boolean) {
     val live = rider.lat != null && rider.lon != null
     Row(Modifier.fillMaxWidth().groupCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         val look = CrewLooks.byRider[rider.riderId]
@@ -362,7 +364,10 @@ private fun CrewRiderRow(rider: CrewRider) {
                     color = LeanTrackColors.CrispWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold
                 )
             }
-            Text(if (live) "GPS live" else "Waiting for GPS", color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+            Text((if (host) "Crew host · " else "") + if (live) "GPS live" else "Waiting for GPS", color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+            if (manage) Text(if (allowed) "Can pin · tap to turn off" else "Pins off · tap to allow",
+                Modifier.clickable { CrewManager.setPinAllowed(rider.riderId, !allowed) }.padding(vertical = 4.dp),
+                color = if (allowed) LeanTrackColors.TelemetryCyan else LeanTrackColors.HeatRed, fontSize = 13.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text("${rider.speedKmh} km/h", color = LeanTrackColors.CrispWhite, fontSize = 16.sp)

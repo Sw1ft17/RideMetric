@@ -1,5 +1,7 @@
 package com.leantrack.ui
 
+import com.leantrack.crew.PinNav
+import com.leantrack.Options
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
 import com.leantrack.ride.RideRecorder
@@ -303,7 +305,25 @@ internal fun DrawScope.drawLiveMap(
         fun screenAt(lat: Double, lon: Double): Offset = proj.at(lat, lon) - Offset(pad, pad)
 
         val pin = crewPin(crewRiders)
-        if (pin != null) drawPinRoute(state.route, f, pin, state.pinDrop) { la, lo -> screenAt(la, lo) }
+        if (pin != null) drawPinRoute(state.route, f, pin) { la, lo -> screenAt(la, lo) }
+
+        // Gas stations show until the view is much wider than 30 km either side.
+        if (Options.gasStations && fuelVisible(f.lat, zoom, mapSize.width)) Fuel.stations.forEach { s ->
+            val p = screenAt(s.lat, s.lon)
+            rotate(-turned, pivot = p) { drawPump(p, s.id == Fuel.selected?.id) }
+        }
+        val newest = crewRiders.maxOfOrNull { it.pinAtMs }
+        crewRiders.filter { it.pinLat != null && it.pinLon != null }.sortedBy { it.pinAtMs }.forEach { rider ->
+            val mineLook = RiderProfile.current.takeIf { rider.isSelf }
+            val look = CrewLooks.byRider[rider.riderId]
+            val p = screenAt(rider.pinLat!!, rider.pinLon!!)
+            rotate(-turned, pivot = p) {
+                drawPinHead(p, if (rider.pinAtMs == newest) state.pinDrop else 1f,
+                    mineLook?.photo?.asImageBitmap() ?: look?.photo, rider.name,
+                    Color(mineLook?.accent ?: look?.accent ?: RiderProfile.current.accent),
+                    rider.riderId == pin?.riderId)
+            }
+        }
 
         val me = screenAt(here.lat, here.lon)
         val r = 9.dp.toPx()
@@ -479,10 +499,11 @@ internal fun LiveMap(
     val fixNow by rememberUpdatedState(state.shown ?: fix)
     val crewNow by rememberUpdatedState(crewRiders)
     PinRouteUpdater(fix, crewRiders, state)
+    LaunchedEffect(fix, Options.gasStations) { Fuel.refresh(fix) }
     LaunchedEffect(state.homing) { state.homing?.let { state.goHome(it) } }
 
     // Every phone replays the drop when a newer pin arrives.
-    val pinAt = crewPin(crewRiders)?.pinAtMs
+    val pinAt = crewRiders.filter { it.pinLat != null }.maxOfOrNull { it.pinAtMs }
     LaunchedEffect(pinAt) {
         if (pinAt != null) animate(0f, 1f, animationSpec = tween(700, easing = Easing {
             android.view.animation.BounceInterpolator().getInterpolation(it)
@@ -502,9 +523,10 @@ internal fun LiveMap(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val f = fixNow ?: return@awaitEachGesture
-                if (crewNow.isEmpty()) return@awaitEachGesture
+                if (crewNow.isEmpty() && Fuel.stations.isEmpty()) return@awaitEachGesture
                 val p = down.position
-                holdAt = p
+                var lifted = false
+                if (crewNow.isNotEmpty() && CrewManager.canPin) holdAt = p
                 try {
                     // Returns early (non-null) if the finger lifts, drags or gets company.
                     val cancelled = withTimeoutOrNull(1000L) {
@@ -512,11 +534,28 @@ internal fun LiveMap(
                             val changes = awaitPointerEvent().changes
                             val c = changes.firstOrNull { it.id == down.id }
                             if (changes.size > 1 || c == null || !c.pressed ||
-                                (c.position - p).getDistance() > viewConfiguration.touchSlop) break
+                                (c.position - p).getDistance() > viewConfiguration.touchSlop) {
+                                lifted = changes.size == 1 && c != null && !c.pressed
+                                break
+                            }
                         }
                         true
                     }
-                    if (cancelled == null) {
+                    if (lifted) {
+                        val c = state.free ?: f
+                        val anchor = Offset(size.width / 2f, size.height * 0.40f) + state.pan
+                        val zoom = state.manualZoom ?: autoNow
+                        val proj = FollowProjection(c.lat, c.lon, zoom, size.width.toFloat(), size.height.toFloat(), anchor.x, anchor.y)
+                        fun screen(lat: Double, lon: Double) = anchor + rotateOffset(proj.at(lat, lon) - anchor, state.rotationDeg)
+                        val pinHit = crewNow.filter { it.pinLat != null }.minByOrNull {
+                            (screen(it.pinLat!!, it.pinLon!!) - Offset(0f, 24.dp.toPx()) - p).getDistance()
+                        }?.takeIf { (screen(it.pinLat!!, it.pinLon!!) - Offset(0f, 24.dp.toPx()) - p).getDistance() < 28.dp.toPx() }
+                        val fuelHit = if (pinHit == null && Options.gasStations && fuelVisible(f.lat, zoom, size.width.toFloat()))
+                            Fuel.stations.minByOrNull { (screen(it.lat, it.lon) - p).getDistance() }
+                                ?.takeIf { (screen(it.lat, it.lon) - p).getDistance() < 24.dp.toPx() } else null
+                        PinNav.tapped = pinHit?.riderId
+                        Fuel.selected = fuelHit
+                    } else if (cancelled == null && crewNow.isNotEmpty() && CrewManager.canPin) {
                         val c = state.free ?: f
                         val anchor = Offset(size.width / 2f, size.height * 0.40f) + state.pan
                         val unrotated = anchor + rotateOffset(p - anchor, -state.rotationDeg)
@@ -565,5 +604,37 @@ internal fun LiveMap(
             drawArc(LeanTrackColors.ApexOrangeRed, -90f, 360f * holdFill, false, corner, ring,
                 style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
         }
+    }
+}
+
+private fun fuelVisible(lat: Double, zoom: Double, width: Float): Boolean =
+    40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2 <= 35_000.0
+
+private fun DrawScope.drawPump(at: Offset, selected: Boolean) {
+    val ink = if (selected) LeanTrackColors.ScreenBackground else LeanTrackColors.CrispWhite
+    drawCircle(if (selected) LeanTrackColors.ApexOrangeRed else LeanTrackColors.ScreenBackground, 11.dp.toPx(), at)
+    drawCircle(LeanTrackColors.MutedSteel, 11.dp.toPx(), at, style = Stroke(1.dp.toPx()))
+    val u = 1.dp.toPx()
+    drawRect(ink, at + Offset(-4f * u, -5f * u), Size(6f * u, 10f * u), style = Stroke(1.4f * u))
+    drawLine(ink, at + Offset(2f * u, -1f * u), at + Offset(5f * u, 3f * u), 1.4f * u, StrokeCap.Round)
+    drawLine(ink, at + Offset(5f * u, 3f * u), at + Offset(5f * u, -4f * u), 1.4f * u, StrokeCap.Round)
+}
+
+/** A dropped pin carrying the face (or initial) of whoever dropped it. */
+private fun DrawScope.drawPinHead(end: Offset, drop: Float, photo: ImageBitmap?, name: String, colour: Color, active: Boolean) {
+    drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.7f), 3.dp.toPx() + 4.dp.toPx() * drop, end)
+    val tip = end - Offset(0f, (1f - drop) * 120.dp.toPx())
+    val head = tip - Offset(0f, 24.dp.toPx())
+    val r = 13.dp.toPx()
+    drawLine(LeanTrackColors.CrispWhite, tip, head, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    drawCircle(if (active) LeanTrackColors.TelemetryCyan else LeanTrackColors.CrispWhite, r + 2.5.dp.toPx(), head)
+    drawCircle(colour, r, head)
+    if (photo != null) {
+        clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(head, r)) }) {
+            drawImage(photo, dstOffset = IntOffset((head.x - r).toInt(), (head.y - r).toInt()),
+                dstSize = IntSize((r * 2f).toInt() + 1, (r * 2f).toInt() + 1), filterQuality = FilterQuality.Medium)
+        }
+    } else {
+        drawLabel(name.trim().take(1).uppercase().ifBlank { "R" }, head + Offset(0f, r * 0.36f), r, LeanTrackColors.ScreenBackground)
     }
 }

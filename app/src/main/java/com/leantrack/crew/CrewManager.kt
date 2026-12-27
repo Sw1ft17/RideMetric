@@ -108,9 +108,60 @@ object CrewManager {
     @Volatile private var pinLon: Double? = null
     @Volatile private var pinAtMs: Long = 0L
 
+    private var prefs: android.content.SharedPreferences? = null
+    private val members = java.util.concurrent.ConcurrentHashMap<String, CrewPresenceState>()
+    private val cleared = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var blocked: Set<String> = emptySet()
+    @Volatile private var hostSelf = false
+    private val armed = HashSet<String>()
+    private val hidden = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The rider who created the crew; if they're gone, whoever has been in it longest. */
+    private fun hostId(): String? = (members.values.filter { it.host }.ifEmpty { members.values.toList() })
+        .minWithOrNull(compareBy<CrewPresenceState> { it.joinedAtMs }.thenBy { it.riderId })?.riderId
+
+    val canPin: Boolean get() = riderId !in blocked
+
+    fun setPinAllowed(id: String, allowed: Boolean) {
+        if (hostId() != riderId) return
+        blocked = if (allowed) blocked - id else blocked + id
+        prefs?.edit()?.putStringSet("blocked_" + _state.value.roomCode, blocked)?.apply()
+        sendPinNow(); publishRiders()
+    }
+
+    fun removePin(id: String) {
+        if (id == riderId) { clearPin(); return }
+        if (hostId() != riderId) return
+        val at = synchronized(riderMap) { riderMap[id]?.pinAtMs } ?: return
+        cleared[id] = at
+        sendPinNow(); publishRiders()
+    }
+
+    /** Hides a pin on this phone once reached; it has to have been out of range first. */
+    private fun checkArrival(lat: Double, lon: Double) {
+        val radius = com.leantrack.Options.arriveMeters
+        val pins = synchronized(riderMap) { riderMap.values.filter { it.pinLat != null && it.pinLon != null } }
+        var changed = false
+        synchronized(armed) {
+            for (p in pins) {
+                val key = "${p.riderId}:${p.pinAtMs}"
+                if (key in hidden) continue
+                val out = FloatArray(1)
+                android.location.Location.distanceBetween(lat, lon, p.pinLat!!, p.pinLon!!, out)
+                if (out[0] > radius) armed.add(key)
+                else if (key in armed) {
+                    hidden.add(key)
+                    changed = true
+                    if (p.riderId != riderId) com.leantrack.Voice.say(com.leantrack.Cue.ARRIVE, "You have reached the pin")
+                }
+            }
+        }
+        if (changed) publishRiders()
+    }
+
     /** Pins a spot for the crew; with no arguments, pins where this rider is now. */
     fun dropPin(lat: Double? = lastLat, lon: Double? = lastLon) {
-        if (lat == null || lon == null) return
+        if (lat == null || lon == null || !canPin) return
         pinLat = lat; pinLon = lon; pinAtMs = System.currentTimeMillis()
         sendPinNow()
     }
@@ -147,6 +198,7 @@ object CrewManager {
             riderId = prefs.getString(KEY_RIDER_ID, null)?.takeIf { it.isNotBlank() }
                 ?: UUID.randomUUID().toString().also { prefs.edit().putString(KEY_RIDER_ID, it).apply() }
         }
+        this.prefs = prefs
         val savedName = prefs.getString(KEY_RIDER_NAME, "Rider").orEmpty().ifBlank { "Rider" }
         val savedRoom = prefs.getString(KEY_ROOM_CODE, "").orEmpty()
         LastKnown.load(prefs)
@@ -281,6 +333,11 @@ object CrewManager {
         activeChannel = null
         pinLat = null; pinLon = null; pinAtMs = 0L
         synchronized(riderMap) { riderMap.clear() }
+        if (isHost) prefs?.edit()?.putString("hosted_room", room)?.apply()
+        hostSelf = prefs?.getString("hosted_room", null) == room
+        blocked = if (hostSelf) prefs?.getStringSet("blocked_$room", emptySet())?.toSet() ?: emptySet() else emptySet()
+        members.clear(); cleared.clear(); hidden.clear(); synchronized(armed) { armed.clear() }
+        PinNav.reset()
         LastKnown.enter(room)
 
         _state.update {
@@ -367,6 +424,7 @@ object CrewManager {
                                         json.decodeFromString(CrewPresenceState.serializer(), presence.state.toString())
                                     }.onSuccess { p ->
                                         CrewLooks.remember(p)
+                                        members[p.riderId] = p.copy(photo = null)
                                         val existing = riderMap[p.riderId]
                                         // Joining isn't a position report, so don't make an old position look new.
                                         riderMap[p.riderId] = existing?.copy(name = p.name) ?: CrewRider(
@@ -386,6 +444,7 @@ object CrewManager {
                                         if (p.riderId != riderId) {
                                             riderMap[p.riderId]?.let { LastKnown.update(listOf(it)) }
                                             riderMap.remove(p.riderId)
+                                            if (action.joins.isEmpty()) members.remove(p.riderId)
                                         }
                                     }.onFailure { err ->
                                         AppLog.w(TAG, "[CREW] presence_leave_decode_fail", err)
@@ -405,6 +464,11 @@ object CrewManager {
                     try {
                         channel.broadcastFlow<CrewTelemetryPacket>(event = EVENT_TELEMETRY).collect { packet ->
                             if (attemptCounter.get() != myAttempt) return@collect
+                            if (packet.riderId != riderId && packet.riderId == hostId()) {
+                                blocked = packet.blocked?.toSet() ?: emptySet()
+                                cleared.clear(); packet.cleared?.let { cleared.putAll(it) }
+                                if (pinAtMs != 0L && (riderId in blocked || cleared[riderId] == pinAtMs)) clearPin()
+                            }
                             synchronized(riderMap) {
                                 riderMap[packet.riderId] = CrewRider(
                                     riderId = packet.riderId,
@@ -469,7 +533,8 @@ object CrewManager {
                         name = name,
                         joinedAtMs = System.currentTimeMillis(),
                         accent = com.leantrack.ui.RiderProfile.current.accent,
-                        photo = CrewLooks.encode(com.leantrack.ui.RiderProfile.current.photo)
+                        photo = CrewLooks.encode(com.leantrack.ui.RiderProfile.current.photo),
+                        host = hostSelf
                     )
                 ).jsonObject
                 AppLog.d(TAG, "[CREW] presence_track_start")
@@ -636,6 +701,7 @@ object CrewManager {
     ) {
         lastLat = lat
         lastLon = lon
+        checkArrival(lat, lon)
         if (bearing != null) lastBearing = bearing
         lastSpeedKmh = speedKmh
 
@@ -737,7 +803,9 @@ object CrewManager {
             speedKmh = speedKmh,
             leanDeg = leanDeg,
             timestampMs = nowMs,
-            pinLat = pinLat, pinLon = pinLon, pinAtMs = pinAtMs
+            pinLat = pinLat, pinLon = pinLon, pinAtMs = pinAtMs,
+            blocked = if (hostId() == id) blocked.toList() else null,
+            cleared = if (hostId() == id) HashMap(cleared) else null
         )
 
         if (!broadcastInFlight.compareAndSet(false, true)) return
@@ -793,6 +861,11 @@ object CrewManager {
             riderMap.values.sortedWith(compareByDescending<CrewRider> { it.isSelf }.thenBy { it.name.lowercase(Locale.US) })
         }
         val lost = LastKnown.update(list)
-        _state.update { it.copy(riders = list, lost = lost) }
+        val host = hostId()
+        val seen = list.map { r ->
+            if (r.pinLat != null && (r.riderId in blocked || cleared[r.riderId] == r.pinAtMs || "${r.riderId}:${r.pinAtMs}" in hidden))
+                r.copy(pinLat = null, pinLon = null, pinAtMs = 0L) else r
+        }
+        _state.update { it.copy(riders = seen, lost = lost, hostId = host, blocked = blocked) }
     }
 }

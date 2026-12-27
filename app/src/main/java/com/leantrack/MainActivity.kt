@@ -1,5 +1,7 @@
 package com.leantrack
 
+import com.leantrack.ui.MapCards
+import com.leantrack.crew.PinNav
 import androidx.compose.foundation.layout.PaddingValues
 import com.leantrack.ui.GpsDot
 import androidx.compose.animation.core.spring
@@ -558,20 +560,22 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         val me = fix
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LeanSecondaryButton(onClick = { CrewManager.dropPin() }, modifier = Modifier.height(40.dp)) {
-                                Text("Share my location", fontSize = 13.sp)
+                                Text(if (CrewManager.canPin) "Share my location" else "Pins off by crew host", fontSize = 13.sp)
                             }
                             if (pin != null) LeanSecondaryButton(
-                                onClick = { if (pin.isSelf) CrewManager.clearPin() },
+                                onClick = { PinNav.tapped = pin.riderId },
                                 modifier = Modifier.height(40.dp)
                             ) {
                                 val dist = if (me == null) "" else {
                                     val m = metersBetween(me.lat, me.lon, pin.pinLat!!, pin.pinLon!!)
                                     if (m < 1000) " ${m.roundToInt()} m" else " %.1f km".format(m / 1000)
                                 }
-                                Text(if (pin.isSelf) "Clear pin$dist" else "${pin.name}$dist", fontSize = 13.sp, maxLines = 1)
+                                Text("${if (pin.isSelf) "Your pin" else pin.name}$dist", fontSize = 13.sp, maxLines = 1)
                             }
                         }
                     }
+
+                    MapCards(fix, crewState.riders, crewState.hostId, crewLive)
 
                     // ---- Secondary map controls row: compass + recenter (only when needed) ----
                     Row(

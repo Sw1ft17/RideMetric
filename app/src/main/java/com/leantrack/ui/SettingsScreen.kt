@@ -102,6 +102,20 @@ fun SettingsScreen(
                 if (offline) OfflineMapsDialog { offline = false }
             }
         }
+        Section("MAP AND PINS") {
+            SettingRow(Glyph.LINK, "Gas stations", "Fuel pumps on the live map, needs signal to load", Options.gasStations) {
+                Options.saveGasStations(it)
+            }
+            Line()
+            Text("Hide a crew pin when I'm within", Modifier.padding(start = 16.dp, top = 12.dp), color = LeanTrackColors.CrispWhite, fontSize = 16.sp)
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(30, 50, 100, 200).forEach { m ->
+                    val fill by animateColorAsState(if (Options.arriveMeters == m) LeanTrackColors.ApexOrangeRed else Color(0xFF3A3A3F), label = "arrive")
+                    Text("$m m", Modifier.clip(CircleShape).background(fill).clickable { Options.saveArriveMeters(m) }
+                        .padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 14.sp)
+                }
+            }
+        }
         var saverNote by remember { mutableStateOf(false) }
         Section("BATTERY") {
             SettingRow(Glyph.GLASS, "Battery saver", "Screen can sleep, slower crew updates, no blur", Options.batterySaver) {

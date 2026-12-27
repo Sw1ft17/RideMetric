@@ -28,12 +28,29 @@ object Options {
     private var prefs: SharedPreferences? = null
     var batterySaver by mutableStateOf(false)
         private set
+    var gasStations by mutableStateOf(true)
+        private set
+    var arriveMeters by mutableIntStateOf(50)
+        private set
+
+    fun saveGasStations(on: Boolean) {
+        gasStations = on
+        prefs?.edit()?.putBoolean("gas_stations", on)?.apply()
+    }
+
+    fun saveArriveMeters(m: Int) {
+        arriveMeters = m
+        prefs?.edit()?.putInt("arrive_m", m)?.apply()
+    }
+
     private var muted by mutableStateOf(emptySet<String>())
 
     fun load(ctx: Context) {
         val p = ctx.applicationContext.getSharedPreferences("leantrack_settings", Context.MODE_PRIVATE)
         prefs = p
         batterySaver = p.getBoolean("battery_saver", false)
+        gasStations = p.getBoolean("gas_stations", true)
+        arriveMeters = p.getInt("arrive_m", 50)
         muted = Cue.entries.filter { !p.getBoolean("voice_${it.name}", true) }.map { it.name }.toSet()
     }
 
