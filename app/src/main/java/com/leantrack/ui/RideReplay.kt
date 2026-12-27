@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -110,11 +112,13 @@ private fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: F
     for (i in now.index + 1..pts.lastIndex) drawLine(LeanTrackColors.MutedSteel.copy(alpha = 0.35f), at(i - 1), at(i), width * 0.6f, StrokeCap.Round)
     val from = at(now.index)
     val me = from + (at(minOf(now.index + 1, pts.lastIndex)) - from) * now.f
-    for (i in 1..now.index) {
-        val c = leanColorFor(abs(pts[i].lean))
-        if (i > now.index - 25) drawLine(c.copy(alpha = 0.012f * (i - now.index + 25)), at(i - 1), at(i), width * 3f, StrokeCap.Round)
-        drawLine(c, at(i - 1), at(i), width, StrokeCap.Round)
-    }
+    val tail = Path()
+    val start = at((now.index - 20).coerceAtLeast(0))
+    tail.moveTo(start.x, start.y)
+    for (i in (now.index - 19).coerceAtLeast(1)..now.index) at(i).let { tail.lineTo(it.x, it.y) }
+    tail.lineTo(me.x, me.y)
+    drawPath(tail, leanColorFor(abs(now.lean)).copy(alpha = 0.22f), style = Stroke(width * 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    for (i in 1..now.index) drawLine(leanColorFor(abs(pts[i].lean)), at(i - 1), at(i), width, StrokeCap.Round)
     val colour = leanColorFor(abs(now.lean))
     drawLine(colour, from, me, width, StrokeCap.Round)
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
@@ -238,17 +242,17 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
                     Text(shown?.value ?: "", color = LeanTrackColors.CrispWhite, fontSize = 26.sp, fontWeight = FontWeight.Black)
                 }
             }
-            Text(MapAttribution, Modifier.align(Alignment.BottomEnd).padding(8.dp), color = LeanTrackColors.UnitLabel, fontSize = 9.sp)
         }
-        Row(Modifier.fillMaxWidth().height(104.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(MapAttribution, Modifier.align(Alignment.End).padding(end = 6.dp), color = LeanTrackColors.MutedSteel, fontSize = 8.sp, maxLines = 1)
+        // Wraps its content, so the lean figure can't be cut off at larger font sizes.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Readout("KM/H", "${now.kmh.roundToInt()}", Modifier.weight(1f))
-            Column(Modifier.weight(1.6f), horizontalAlignment = Alignment.CenterHorizontally) {
-                LeanDial(now.lean, Modifier.fillMaxWidth().height(72.dp))
+            Column(Modifier.weight(1.4f), horizontalAlignment = Alignment.CenterHorizontally) {
+                LeanDial(now.lean, Modifier.fillMaxWidth().height(60.dp))
                 val side = if (now.lean < -0.5f) " L" else if (now.lean > 0.5f) " R" else ""
                 Readout("LEAN", "${abs(now.lean).roundToInt()}°$side", Modifier, leanColorFor(abs(now.lean)))
             }
-            val km = travelled[now.index] / 1000f
-            Readout("KM", "%.1f".format(km), Modifier.weight(1f))
+            Readout("KM", "%.1f".format(travelled[now.index] / 1000f), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(formatClock(t.toLong()), style = timeStyle)

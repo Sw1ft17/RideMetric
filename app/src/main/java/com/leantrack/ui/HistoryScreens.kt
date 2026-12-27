@@ -570,7 +570,7 @@ private fun RouteView(
     modifier: Modifier = Modifier
 ) {
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    val pad = with(LocalDensity.current) { 46.dp.toPx() }
+    val pad = with(LocalDensity.current) { 60.dp.toPx() }
     val topKmh = remember(points) { points.maxOfOrNull { it.kmh } ?: 0f }
     var zoom by remember(points) { mutableStateOf(1f) }
     var pan by remember(points) { mutableStateOf(Offset.Zero) }
@@ -721,12 +721,13 @@ private fun MapButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun HeatChip(label: String, active: Boolean, onClick: () -> Unit) {
-    val chip = Modifier.height(40.dp)
-    if (active) {
-        LeanPrimaryButton(onClick = onClick, modifier = chip) { Text(label) }
-    } else {
-        LeanSecondaryButton(onClick = onClick, modifier = chip) { Text(label) }
-    }
+    Text(
+        label,
+        color = LeanTrackColors.CrispWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (active) LeanTrackColors.ApexOrangeRed else LeanTrackColors.ScreenBackground.copy(alpha = 0.8f))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    )
 }
 
 @Composable
@@ -834,24 +835,15 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     HeatChip("SPEED", heat == HeatMode.SPEED) { heat = HeatMode.SPEED }
                 }
                 if (ride.points.size > 1) Text(
-                    "▶  Replay ride",
-                    color = LeanTrackColors.CrispWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+                    "▶  Replay",
+                    color = LeanTrackColors.CrispWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                         .clip(RoundedCornerShape(50)).background(LeanTrackColors.ApexOrangeRed)
-                        .clickable { showReplay = true }.padding(horizontal = 22.dp, vertical = 11.dp)
-                )
-                Text(
-                    MapAttribution,
-                    color = LeanTrackColors.CrispWhite.copy(alpha = 0.85f),
-                    fontSize = 8.5.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .background(LeanTrackColors.ScreenBackground.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clickable { showReplay = true }.padding(horizontal = 16.dp, vertical = 9.dp)
                 )
             }
+            Text(MapAttribution, Modifier.fillMaxWidth().padding(end = 6.dp), color = LeanTrackColors.MutedSteel,
+                fontSize = 8.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
             if (heatMapEnabled) Legend(heat, Modifier.fillMaxWidth())
             val sel = selected
             if (sel == null) {
