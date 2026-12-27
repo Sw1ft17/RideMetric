@@ -175,12 +175,14 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     val colour = speedFade(now.kmh)
     drawLine(colour, from, me, width, StrokeCap.Round)
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
-    // Small enough to sit on the trail without hiding it.
+    // The farther out the camera, the bigger the blip, so it stays easy to spot on long trips.
+    // 1x at street zoom (15.5 and closer), growing smoothly to 1.6x at 10.5 and farther.
+    val grow = 1f + 0.6f * ((15.5 - proj.zoom) / 5.0).coerceIn(0.0, 1.0).toFloat()
     if (photo == null) {
-        drawCircle(colour.copy(alpha = 0.25f), 11.dp.toPx(), me)
-        drawCircle(colour, 6.dp.toPx(), me)
+        drawCircle(colour.copy(alpha = 0.25f), 11.dp.toPx() * grow, me)
+        drawCircle(colour, 6.dp.toPx() * grow, me)
     } else {
-        val radius = 9.dp.toPx()
+        val radius = 9.dp.toPx() * grow
         drawCircle(colour.copy(alpha = 0.25f), radius * 1.6f, me)
         drawCircle(colour, radius + 2.dp.toPx(), me)
         clipPath(Path().apply { addOval(Rect(me, radius)) }) {

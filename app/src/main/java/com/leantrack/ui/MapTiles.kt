@@ -385,7 +385,7 @@ internal fun computeTiles(left: Double, top: Double, width: Float, height: Float
 internal class FollowProjection(
     lat: Double,
     lon: Double,
-    zoom: Double,
+    val zoom: Double,
     private val width: Float,
     private val height: Float,
     anchorX: Float,
