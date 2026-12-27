@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlin.math.pow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -335,6 +336,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
 private fun RideRow(r: RideSummary, best: PersonalBests, showPb: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
+            .morph("ride:${r.id}", 16.dp)
             .fillMaxWidth()
             .glass(RoundedCornerShape(16.dp), 0.8f)
             .clickable(onClick = onClick)
@@ -844,21 +846,14 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     AnimatedContent(
         targetState = if (ride == null) 0 else if (showReplay) 2 else if (showShareOverlay) 1 else 0,
         modifier = Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground),
-        transitionSpec = {
-            if (targetState != 0) {
-                (fadeIn(tween(280)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
-                    fadeOut(tween(180))
-            } else {
-                fadeIn(tween(240)) togetherWith
-                    (fadeOut(tween(180)) + slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it / 10 })
-            }
-        },
+        transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280)) },
         label = "rideShare"
     ) { page ->
+        CompositionLocalProvider(LocalScreenScope provides this) {
         if (page == 2 && ride != null) {
-            RideReplayScreen(ride) { showReplay = false }
+            Box(Modifier.morph("replay", 24.dp).fillMaxSize()) { RideReplayScreen(ride) { showReplay = false } }
         } else if (page == 1 && ride != null) {
-            ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false })
+            Box(Modifier.morph("share", 24.dp).fillMaxSize()) { ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false }) }
         } else {
     Column(
         Modifier
@@ -930,6 +925,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     "▶  Replay",
                     color = LeanTrackColors.CrispWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .morph("replay", 18.dp)
                         .clip(RoundedCornerShape(50)).background(LeanTrackColors.ApexOrangeRed)
                         .clickable { showReplay = true }.padding(horizontal = 16.dp, vertical = 9.dp)
                 )
@@ -976,7 +972,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     Text("RIDE ACTIVITY", color = LeanTrackColors.CrispWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.weight(1f))
                     Text("Share ↗", color = LeanTrackColors.ApexOrangeRed, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { showShareOverlay = true })
+                        modifier = Modifier.morph("share", 12.dp).clickable { showShareOverlay = true })
                 }
                 Row(Modifier.fillMaxWidth()) {
                     Stat("TOP SPEED", "${s.topKmh.roundToInt()} km/h", Modifier.weight(1.25f), showPb && best.holdsTop(s))
@@ -1113,6 +1109,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = LeanTrackColors.CrispWhite) } }
         )
     }
+        }
         }
     }
 }

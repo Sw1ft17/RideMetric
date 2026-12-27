@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.animation.Crossfade
 import android.content.Intent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -42,7 +43,7 @@ private fun away(fix: LiveFix?, lat: Double, lon: Double): String {
 @Composable
 private fun RowScope.CardButton(label: String, onClick: () -> Unit) {
     LeanSecondaryButton(onClick = onClick, modifier = Modifier.weight(1f).height(40.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label, fontSize = 13.sp, maxLines = 1) }
+        contentPadding = PaddingValues(horizontal = 8.dp)) { Crossfade(label, label = "card") { Text(it, fontSize = 13.sp, maxLines = 1) } }
 }
 
 /** One compact card for whichever crew pin or gas station was tapped. */

@@ -1,5 +1,8 @@
 package com.leantrack.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.launch
 import android.location.Location
 import android.os.SystemClock
 import androidx.compose.runtime.*
@@ -39,12 +42,23 @@ internal fun PinRouteUpdater(fix: LiveFix?, riders: List<CrewRider>, state: Live
     val pin = crewPin(riders)
     val fixNow by rememberUpdatedState(fix)
     LaunchedEffect(pin?.pinLat, pin?.pinLon) {
-        state.route = emptyList()
-        val lat = pin?.pinLat ?: return@LaunchedEffect
-        val lon = pin?.pinLon ?: return@LaunchedEffect
+        val lat = pin?.pinLat
+        val lon = pin?.pinLon
+        if (lat == null || lon == null) {
+            // Directions off: fade the line, but keep the road route so switching back on doesn't snap.
+            animate(state.routeAlpha, 0f, animationSpec = tween(280)) { v, _ -> state.routeAlpha = v }
+            return@LaunchedEffect
+        }
+        if (state.routeTo != lat to lon) {
+            state.routeTo = lat to lon
+            state.route = emptyList()
+            state.turns = emptyList()
+            state.routeAlpha = 0f
+        }
+        state.routePin = pin
+        launch { animate(state.routeAlpha, 1f, animationSpec = tween(420)) { v, _ -> state.routeAlpha = v } }
         var last = 0L
         val spoken = HashSet<Pair<Double, Double>>()
-        state.turns = emptyList()
         while (true) {
             val f = fixNow
             val off = f != null && offRoute(f, state.route)
@@ -113,6 +127,7 @@ internal fun DrawScope.drawPinRoute(
     route: List<Pair<Double, Double>>,
     me: LiveFix,
     pin: CrewRider,
+    alpha: Float,
     at: (Double, Double) -> Offset
 ) {
     val end = at(pin.pinLat!!, pin.pinLon!!)
@@ -126,7 +141,7 @@ internal fun DrawScope.drawPinRoute(
     for (i in 0 until pts.size - 1) {
         val a = pts[i]
         val b = pts[i + 1]
-        drawLine(LeanTrackColors.TelemetryCyan.copy(alpha = 0.8f), a, b, strokeWidth = w * 1.8f, cap = StrokeCap.Round)
+        drawLine(LeanTrackColors.TelemetryCyan.copy(alpha = 0.8f * alpha), a, b, strokeWidth = w * 1.8f, cap = StrokeCap.Round)
         val len = hypot(b.x - a.x, b.y - a.y)
         // Don't step through very long segments that are zoomed far off screen.
         if (len > 20_000f) continue
@@ -140,7 +155,7 @@ internal fun DrawScope.drawPinRoute(
                 val r = p - d * w * 0.5f - n * w * 0.6f
                 moveTo(l.x, l.y); lineTo(t.x, t.y); lineTo(r.x, r.y)
             }
-            drawPath(arrow, LeanTrackColors.ScreenBackground, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(arrow, LeanTrackColors.ScreenBackground.copy(alpha = alpha), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             next += gap
         }
         next -= len

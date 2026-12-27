@@ -1,5 +1,11 @@
 # RideMetric Changelog
 
+## Unreleased
+- Buttons and ride cards grow into the screens they open, and shrink back.
+- Bottom deck morphs into a slim bar while you pan or zoom the map (or swipe it down).
+- Gas stations fade and shrink as you approach the zoom limit.
+- Directions line fades instead of snapping; the pin chip and recenter button animate.
+
 ## 0.0.3 (versionCode 14)
 - Rebranded from LeanTrack to RideMetric with a new logo.
 - Grouped Settings redesign, named route colors, share shadow off by default.

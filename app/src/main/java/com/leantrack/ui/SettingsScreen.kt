@@ -145,7 +145,7 @@ fun SettingsScreen(
         Section("DIAGNOSTICS") {
             LinkRow(Glyph.EXPORT, "Export sensor diagnostics", "Raw motion samples and lean estimate (CSV)", onExportDiagnostics)
             Line()
-            LinkRow(Glyph.LOGS, "App logs", "Crew Up, GPS and error logs", onOpenLogs)
+            Box(Modifier.morph("logs", 14.dp)) { LinkRow(Glyph.LOGS, "App logs", "Crew Up, GPS and error logs", onOpenLogs) }
         }
         Section("ABOUT") {
             LinkRow(Glyph.LINK, "GitHub repository", "RideMetric v${BuildConfig.VERSION_NAME}") {

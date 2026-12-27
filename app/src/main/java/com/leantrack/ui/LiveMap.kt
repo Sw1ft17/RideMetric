@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.graphics.drawscope.scale
 import com.leantrack.crew.PinNav
 import com.leantrack.Options
 import androidx.compose.ui.layout.onSizeChanged
@@ -123,6 +124,14 @@ class LiveMapState {
     var turns: List<Pair<Pair<Double, Double>, String>> = emptyList()
 
     var route by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
+
+    /** The pin [route] leads to, kept while its line fades out. */
+    var routePin by mutableStateOf<CrewRider?>(null)
+    var routeTo: Pair<Double, Double>? = null
+    var routeAlpha by mutableFloatStateOf(0f)
+
+    /** 0 to 1 as gas stations appear (first load, or the setting switched). */
+    var fuelShow by mutableFloatStateOf(0f)
 
     val following: Boolean get() = free == null && manualZoom == null
     val isRotated: Boolean get() = abs(normalizeHeadingDeg(rotationDeg)) >= 1.5f
@@ -305,12 +314,17 @@ internal fun DrawScope.drawLiveMap(
         fun screenAt(lat: Double, lon: Double): Offset = proj.at(lat, lon) - Offset(pad, pad)
 
         val pin = crewPin(crewRiders)
-        if (pin != null) drawPinRoute(state.route, f, pin) { la, lo -> screenAt(la, lo) }
+        (pin ?: state.routePin)?.let { to ->
+            if (state.routeAlpha > 0f) drawPinRoute(state.route, f, to, state.routeAlpha) { la, lo -> screenAt(la, lo) }
+        }
 
         // Gas stations show until the view reaches more than 10 km either side.
-        if (Options.gasStations && fuelVisible(f.lat, zoom, mapSize.width)) Fuel.stations.forEach { s ->
+        val fuel = state.fuelShow * fuelAlpha(f.lat, zoom, mapSize.width)
+        if (fuel > 0f) Fuel.stations.forEach { s ->
             val p = screenAt(s.lat, s.lon)
-            rotate(-turned, pivot = p) { drawPump(p, s.id == Fuel.selected?.id) }
+            rotate(-turned, pivot = p) {
+                scale(0.6f + 0.4f * fuel, pivot = p) { drawPump(p, s.id == Fuel.selected?.id, fuel) }
+            }
         }
         val newest = crewRiders.maxOfOrNull { it.pinAtMs }
         crewRiders.filter { it.pinLat != null && it.pinLon != null }.sortedBy { it.pinAtMs }.forEach { rider ->
@@ -499,6 +513,8 @@ internal fun LiveMap(
     val fixNow by rememberUpdatedState(state.shown ?: fix)
     val crewNow by rememberUpdatedState(crewRiders)
     PinRouteUpdater(fix, crewRiders, state)
+    val fuelShow by animateFloatAsState(if (Options.gasStations && Fuel.stations.isNotEmpty()) 1f else 0f, tween(700), label = "fuel")
+    SideEffect { state.fuelShow = fuelShow }
     LaunchedEffect(fix, Options.gasStations) { Fuel.refresh(fix) }
     LaunchedEffect(state.homing) { state.homing?.let { state.goHome(it) } }
 
@@ -550,7 +566,7 @@ internal fun LiveMap(
                         val pinHit = crewNow.filter { it.pinLat != null }.minByOrNull {
                             (screen(it.pinLat!!, it.pinLon!!) - Offset(0f, 24.dp.toPx()) - p).getDistance()
                         }?.takeIf { (screen(it.pinLat!!, it.pinLon!!) - Offset(0f, 24.dp.toPx()) - p).getDistance() < 28.dp.toPx() }
-                        val fuelHit = if (pinHit == null && Options.gasStations && fuelVisible(f.lat, zoom, size.width.toFloat()))
+                        val fuelHit = if (pinHit == null && Options.gasStations && fuelAlpha(f.lat, zoom, size.width.toFloat()) > 0.35f)
                             Fuel.stations.minByOrNull { (screen(it.lat, it.lon) - p).getDistance() }
                                 ?.takeIf { (screen(it.lat, it.lon) - p).getDistance() < 24.dp.toPx() } else null
                         PinNav.tapped = pinHit?.riderId
@@ -607,13 +623,17 @@ internal fun LiveMap(
     }
 }
 
-private fun fuelVisible(lat: Double, zoom: Double, width: Float): Boolean =
-    40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2 <= 10_000.0
+/** Solid while the view reaches 6 km either side, gone at 10 km, easing between so a pinch fades them. */
+private fun fuelAlpha(lat: Double, zoom: Double, width: Float): Float {
+    val reach = 40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2
+    val t = ((10_000.0 - reach) / 4_000.0).coerceIn(0.0, 1.0).toFloat()
+    return t * t * (3f - 2f * t)
+}
 
-private fun DrawScope.drawPump(at: Offset, selected: Boolean) {
-    val ink = if (selected) LeanTrackColors.ScreenBackground else LeanTrackColors.CrispWhite
-    drawCircle(if (selected) LeanTrackColors.ApexOrangeRed else LeanTrackColors.ScreenBackground, 11.dp.toPx(), at)
-    drawCircle(LeanTrackColors.MutedSteel, 11.dp.toPx(), at, style = Stroke(1.dp.toPx()))
+private fun DrawScope.drawPump(at: Offset, selected: Boolean, alpha: Float) {
+    val ink = (if (selected) LeanTrackColors.ScreenBackground else LeanTrackColors.CrispWhite).copy(alpha = alpha)
+    drawCircle((if (selected) LeanTrackColors.ApexOrangeRed else LeanTrackColors.ScreenBackground).copy(alpha = alpha), 11.dp.toPx(), at)
+    drawCircle(LeanTrackColors.MutedSteel.copy(alpha = alpha), 11.dp.toPx(), at, style = Stroke(1.dp.toPx()))
     val u = 1.dp.toPx()
     drawRect(ink, at + Offset(-4f * u, -5f * u), Size(6f * u, 10f * u), style = Stroke(1.4f * u))
     drawLine(ink, at + Offset(2f * u, -1f * u), at + Offset(5f * u, 3f * u), 1.4f * u, StrokeCap.Round)

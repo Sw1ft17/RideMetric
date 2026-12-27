@@ -1,5 +1,17 @@
 package com.leantrack
 
+import com.leantrack.ui.morph
+import com.leantrack.ui.LocalSharedScope
+import com.leantrack.ui.LocalScreenScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.leantrack.ui.MapCards
 import com.leantrack.crew.PinNav
 import androidx.compose.foundation.layout.PaddingValues
@@ -137,6 +149,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
     private var showSpeedHud by mutableStateOf(true)
     private var heatMapEnabled by mutableStateOf(true)
     private var glassUiEnabled by mutableStateOf(true)
+    private val mapState = LiveMapState()
+    /** The dashboard's slide-in plays once per launch, not every time you come back to it. */
+    private var introDone = false
     private val askLocation =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { startGps() }
 
@@ -173,15 +188,29 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     }
                 }
                 Surface(color = LeanTrackColors.ScreenBackground, contentColor = LeanTrackColors.CrispWhite) {
+                    val saved = rememberSaveableStateHolder()
+                    @OptIn(ExperimentalSharedTransitionApi::class)
+                    SharedTransitionLayout {
+                    val shared = this
                     AnimatedContent(
                         targetState = screen,
                         transitionSpec = {
-                            val dir = if (screenDepth(targetState) >= screenDepth(initialState)) 1 else -1
-                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) + slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { dir * it / 10 }) togetherWith
-                                (fadeOut(tween(160)) + slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -dir * it / 10 })
+                            (fadeIn(tween(280)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.98f)) togetherWith
+                                fadeOut(tween(280))
                         },
                         label = "screen"
                     ) { s ->
+                        val key = when (s) {
+                            Screen.Dashboard -> null
+                            Screen.History -> "history"
+                            Screen.Settings -> "settings"
+                            Screen.Crew -> "crew"
+                            Screen.Logs -> "logs"
+                            is Screen.Detail -> "ride:${s.id}"
+                        }
+                        CompositionLocalProvider(LocalSharedScope provides shared, LocalScreenScope provides this) {
+                        saved.SaveableStateProvider(s.toString()) {
+                        Box(if (key == null) Modifier.fillMaxSize() else Modifier.morph(key, 24.dp).fillMaxSize()) {
                         CompositionLocalProvider(LocalGlassEnabled provides (glassUiEnabled && !Options.batterySaver)) {
                             when (s) {
                                 Screen.Dashboard -> Dashboard()
@@ -212,6 +241,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                 )
                             }
                         }
+                        }
+                        }
+                        }
+                    }
                     }
                 }
             }
@@ -395,7 +428,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         }
         val leanColor by animatedLeanColor(if (calibrated && !calibrating) lean else 0f)
         val crewState by CrewManager.state.collectAsState()
-        val mapState = remember { LiveMapState() }
         var mapSize by remember { mutableStateOf(Size.Zero) }
         var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
         val backdrop: DrawScope.(Size) -> Unit = { sz ->
@@ -405,8 +437,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
             else drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders, crewState.lost)
         }
 
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
+        var entered by remember { mutableStateOf(introDone) }
+        LaunchedEffect(Unit) { entered = true; introDone = true }
         val enter by animateFloatAsState(if (entered) 1f else 0f, tween(550, easing = FastOutSlowInEasing), label = "enter")
         val pulse by rememberInfiniteTransition(label = "rec").animateFloat(
             0.3f, 1f,
@@ -491,7 +523,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         }
 
                         GlassPanel(
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier.morph("crew", 21.dp).height(42.dp),
                             shape = CircleShape,
                             backdrop = backdrop,
                             backdropSize = mapSize,
@@ -519,7 +551,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             GlassPanel(
-                                modifier = Modifier.size(42.dp),
+                                modifier = Modifier.morph("history", 21.dp).size(42.dp),
                                 shape = CircleShape,
                                 backdrop = backdrop,
                                 backdropSize = mapSize,
@@ -536,7 +568,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                 )
                             }
                             GlassPanel(
-                                modifier = Modifier.size(42.dp),
+                                modifier = Modifier.morph("settings", 21.dp).size(42.dp),
                                 shape = CircleShape,
                                 backdrop = backdrop,
                                 backdropSize = mapSize,
@@ -558,19 +590,29 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     AnimatedVisibility(crewLive) {
                         val pin = crewPin(crewState.riders)
                         val me = fix
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        var lastPin by remember { mutableStateOf(pin) }
+                        SideEffect { if (pin != null) lastPin = pin }
+                        Row(Modifier.padding(top = 8.dp)) {
                             LeanSecondaryButton(onClick = { CrewManager.dropPin() }, modifier = Modifier.height(40.dp)) {
                                 Text(if (CrewManager.canPin) "Share my location" else "Pins off by crew host", fontSize = 13.sp)
                             }
-                            if (pin != null) LeanSecondaryButton(
-                                onClick = { PinNav.tapped = pin.riderId },
-                                modifier = Modifier.height(40.dp)
+                            AnimatedVisibility(
+                                pin != null,
+                                enter = fadeIn(tween(260)) + expandHorizontally(tween(320), clip = false),
+                                exit = fadeOut(tween(200)) + shrinkHorizontally(tween(320), clip = false)
                             ) {
-                                val dist = if (me == null) "" else {
-                                    val m = metersBetween(me.lat, me.lon, pin.pinLat!!, pin.pinLon!!)
-                                    if (m < 1000) " ${m.roundToInt()} m" else " %.1f km".format(m / 1000)
+                                (pin ?: lastPin)?.let { p ->
+                                    LeanSecondaryButton(
+                                        onClick = { PinNav.tapped = p.riderId },
+                                        modifier = Modifier.padding(start = 8.dp).height(40.dp)
+                                    ) {
+                                        val dist = if (me == null) "" else {
+                                            val m = metersBetween(me.lat, me.lon, p.pinLat!!, p.pinLon!!)
+                                            if (m < 1000) " ${m.roundToInt()} m" else " %.1f km".format(m / 1000)
+                                        }
+                                        Text("${if (p.isSelf) "Your pin" else p.name}$dist", fontSize = 13.sp, maxLines = 1)
+                                    }
                                 }
-                                Text("${if (pin.isSelf) "Your pin" else pin.name}$dist", fontSize = 13.sp, maxLines = 1)
                             }
                         }
                     }
@@ -592,7 +634,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                 backdrop = backdrop,
                                 backdropSize = mapSize
                             )
-                            if (!mapState.following) {
+                            AnimatedVisibility(
+                                !mapState.following,
+                                enter = fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.5f),
+                                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.5f)
+                            ) {
                                 GlassPanel(
                                     modifier = Modifier.size(42.dp),
                                     shape = CircleShape,
@@ -620,15 +666,59 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     MapCards(fix, crewState.riders, crewState.hostId, crewLive, backdrop, mapSize)
 
                     // ---- Unified Bottom Telemetry Deck (Lean + Speed + Live G-G + Controls) ----
+                    // Shrinks to a slim bar while you look around the map, and grows back on recentre.
+                    var compact by remember { mutableStateOf(!mapState.following) }
+                    LaunchedEffect(mapState.following) { compact = !mapState.following }
+                    val corner by animateDpAsState(if (compact) 34.dp else 26.dp, tween(320), label = "deckCorner")
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().blockTouches()
+                            .pointerInput(Unit) {
+                                var pulled = 0f
+                                detectVerticalDragGestures(onDragStart = { pulled = 0f }) { change, dy ->
+                                    change.consume()
+                                    pulled += dy
+                                    if (pulled > 24.dp.toPx()) compact = true
+                                    if (pulled < -24.dp.toPx()) compact = false
+                                }
+                            }
                             .graphicsLayer { alpha = enter; translationY = (1f - enter) * 110.dp.toPx() },
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(corner),
                         backdrop = backdrop,
                         backdropSize = mapSize,
                         strength = 1.0f,
                         blurRadius = 20.dp
                     ) {
+                        AnimatedContent(
+                            targetState = compact,
+                            transitionSpec = {
+                                (fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(300, delayMillis = 60), initialScale = 0.94f)) togetherWith
+                                    fadeOut(tween(100)) using SizeTransform(clip = true) { _, _ -> spring(dampingRatio = 0.82f, stiffness = 420f) }
+                            },
+                            contentAlignment = Alignment.BottomCenter,
+                            label = "deck"
+                        ) { small ->
+                        if (small) Row(
+                            Modifier.fillMaxWidth().clickable { compact = false }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showLeanHud) TelemetryCell(
+                                label = if (calibrated && !calibrating) "LEAN" else "CALIBRATE",
+                                value = "${abs(lean).roundToInt()}°",
+                                valueColor = leanColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (showSpeedHud) TelemetryCell(
+                                label = "SPEED",
+                                value = if (kmh == null) "--" else "$shownKmh",
+                                unit = "km/h",
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!showLeanHud && !showSpeedHud) Spacer(Modifier.weight(1f))
+                            LeanPrimaryButton(
+                                onClick = { toggleRide() },
+                                modifier = Modifier.weight(1.3f).height(46.dp)
+                            ) { Crossfade(recording, label = "rideSmall") { r -> Text(if (r) "Stop ride" else "Start ride", fontSize = 14.sp, maxLines = 1) } }
+                        } else
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -755,6 +845,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                 ) { Crossfade(recording, label = "ride") { r -> Text(if (r) "Stop ride" else "Start ride", fontSize = 14.sp, maxLines = 1) } }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -873,10 +964,3 @@ private fun TelemetryCell(
 
 /** Stops map gestures from passing through a panel to the map underneath. */
 private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) { detectTapGestures { } }
-
-/** How deep a screen is: deeper screens slide in from the right, shallower ones from the left. */
-private fun screenDepth(s: Screen): Int = when (s) {
-    Screen.Dashboard -> 0
-    Screen.History, Screen.Crew, Screen.Settings -> 1
-    else -> 2
-}
