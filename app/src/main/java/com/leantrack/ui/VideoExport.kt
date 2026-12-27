@@ -17,6 +17,7 @@ import android.view.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
@@ -35,7 +36,7 @@ private const val FPS = 30
 internal class VideoJob {
     @Volatile var cancelled = false
 
-    fun start(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, onProgress: (Float) -> Unit, onDone: (Uri?, String) -> Unit) {
+    fun start(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, photo: ImageBitmap?, onProgress: (Float) -> Unit, onDone: (Uri?, String) -> Unit) {
         val main = Handler(Looper.getMainLooper())
         Thread {
             var uri: Uri? = null
@@ -51,12 +52,12 @@ internal class VideoJob {
                     }
                     uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
                     ctx.contentResolver.openFileDescriptor(uri, "rw")!!.use { fd ->
-                        encode(ctx, ride, seconds, density, bySpeed, gauge, MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
+                        encode(ctx, ride, seconds, density, bySpeed, gauge, photo, MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
                     }
                     if (!cancelled) ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 } else {
                     file = File(ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "RideMetric_${ride.summary.id}_${seconds}s.mp4")
-                    encode(ctx, ride, seconds, density, bySpeed, gauge, MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
+                    encode(ctx, ride, seconds, density, bySpeed, gauge, photo, MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
                 }
                 text = if (cancelled) "Video cancelled" else if (file == null) "Saved to Movies/RideMetric" else "Saved in the app's Movies folder"
                 if (cancelled) { file?.delete(); uri?.let { ctx.contentResolver.delete(it, null, null) }; uri = null }
@@ -71,7 +72,7 @@ internal class VideoJob {
         }.start()
     }
 
-    private fun encode(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, muxer: MediaMuxer, onProgress: (Float) -> Unit) {
+    private fun encode(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, photo: ImageBitmap?, muxer: MediaMuxer, onProgress: (Float) -> Unit) {
         var codec: MediaCodec? = null
         var surface: Surface? = null
         var track = -1
@@ -80,7 +81,7 @@ internal class VideoJob {
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000)
                 setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
@@ -125,28 +126,20 @@ internal class VideoJob {
             val frames = seconds * FPS
             for (n in 0 until frames) {
                 if (cancelled) return
-                val began = SystemClock.elapsedRealtime()
                 val t = total * n / (frames - 1)
                 waitForTiles(ctx, replayCamera(ride, t, total, window, W.toFloat(), H.toFloat()).tiles(), missing)
                 val canvas = input.lockHardwareCanvas()
                 try {
                     scope.draw(Density(density), LayoutDirection.Ltr, Canvas(canvas), Size(W.toFloat(), H.toFloat())) {
-                        drawReplayMap(ctx, ride, t, total, window, marks, bySpeed, animateTiles = false)
+                        drawReplayMap(ctx, ride, t, total, window, marks, bySpeed, photo, animateTiles = false)
                         val now = momentAt(ride, t)
                         drawHud(now.kmh, now.lean, km[now.index], topKmh, bySpeed, gauge)
-                        marks.lastOrNull { t - ride.points[it.index].tMs in 0f..window * 2f }?.let {
-                            drawRoundRect(LeanTrackColors.ApexOrangeRed, Offset(290f, 90f), Size(500f, 190f), androidx.compose.ui.geometry.CornerRadius(44f))
-                            drawLabel(it.title, Offset(W / 2f, 150f), 34f, LeanTrackColors.CrispWhite)
-                            drawLabel(it.value, Offset(W / 2f, 245f), 82f, LeanTrackColors.CrispWhite)
-                        }
                     }
                 } finally {
                     input.unlockCanvasAndPost(canvas)
                 }
                 drain(false)
                 if (n % 10 == 0) onProgress(n.toFloat() / frames)
-                // Feed the encoder at about real speed so its bitrate stays right.
-                SystemClock.sleep((1000L / FPS - (SystemClock.elapsedRealtime() - began)).coerceAtLeast(0L))
             }
             enc.signalEndOfInputStream()
             drain(true)

@@ -323,7 +323,7 @@ private fun RideRow(r: RideSummary, best: PersonalBests, showPb: Boolean, onClic
 
 private enum class HeatMode { LEAN, SPEED }
 
-private enum class Peak { SPEED, LEFT, RIGHT }
+internal enum class Peak { SPEED, LEFT, RIGHT }
 
 private class Marker(val kind: Peak, val index: Int)
 
@@ -411,7 +411,7 @@ private class RouteProjection(points: List<RidePoint>, width: Float, height: Flo
 }
 
 /** Telemetry badge marker: speedometer dial for top speed, tilted lean-angle wedge for L/R peaks. */
-private fun DrawScope.drawPeak(
+internal fun DrawScope.drawPeak(
     kind: Peak,
     at: Offset,
     radiusPx: Float,
