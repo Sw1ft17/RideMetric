@@ -5,6 +5,9 @@
 - Bottom deck morphs into a slim bar while you pan or zoom the map (or swipe it down).
 - Gas stations fade and shrink as you approach the zoom limit.
 - Directions line fades instead of snapping; the pin chip and recenter button animate.
+- Motion blur on transitions (Android 12+).
+- The Lean/Speed and Transparent/Photo highlight slides to the chosen option.
+- Settings > Appearance > Reduced motions: simple fades only.
 
 ## 0.0.3 (versionCode 14)
 - Rebranded from LeanTrack to RideMetric with a new logo.

@@ -380,35 +380,18 @@ private fun SegmentedTwo(
     leftSelected: Boolean,
     onLeft: () -> Unit,
     onRight: () -> Unit
-) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF1C1C20))
-            .padding(3.dp)
-    ) {
-        SegBtn(left, leftSelected, onLeft)
-        SegBtn(right, !leftSelected, onRight)
-    }
-}
-
-@Composable
-private fun SegBtn(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (selected) Color.White else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 10.dp)
-    ) {
-        Text(
-            text,
-            color = if (selected) Color.Black else Color.White.copy(0.7f),
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp
-        )
-    }
-}
+) = SlidingSegments(
+    labels = listOf(left, right),
+    selected = if (leftSelected) 0 else 1,
+    onSelect = { if (it == 0) onLeft() else onRight() },
+    track = Color(0xFF1C1C20),
+    thumb = Color.White,
+    selectedText = Color.Black,
+    idleText = Color.White.copy(0.7f),
+    fontSize = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+    segmentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+)
 
 @Composable
 private fun ColorChip(

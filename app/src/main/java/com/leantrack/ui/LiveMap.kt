@@ -415,7 +415,7 @@ internal fun FadingCompass(
         modifier = modifier
     ) {
         GlassPanel(
-            modifier = Modifier
+            modifier = motionBlur(8.dp)
                 .size(42.dp)
                 .semantics {
                     role = Role.Button
@@ -521,7 +521,8 @@ internal fun LiveMap(
     // Every phone replays the drop when a newer pin arrives.
     val pinAt = crewRiders.filter { it.pinLat != null }.maxOfOrNull { it.pinAtMs }
     LaunchedEffect(pinAt) {
-        if (pinAt != null) animate(0f, 1f, animationSpec = tween(700, easing = Easing {
+        if (Options.reducedMotion) state.pinDrop = 1f
+        else if (pinAt != null) animate(0f, 1f, animationSpec = tween(700, easing = Easing {
             android.view.animation.BounceInterpolator().getInterpolation(it)
         })) { v, _ -> state.pinDrop = v }
     }

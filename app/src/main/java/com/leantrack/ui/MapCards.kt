@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import com.leantrack.Options
 import androidx.compose.animation.Crossfade
 import android.content.Intent
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -60,14 +61,14 @@ internal fun MapCards(
     SideEffect { if (current != null) last = current }
     AnimatedVisibility(
         current != null,
-        enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 3 },
-        exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 }
+        enter = if (Options.reducedMotion) fadeIn(tween(150)) else fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 3 },
+        exit = if (Options.reducedMotion) fadeOut(tween(150)) else fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 }
     ) {
         val pin = (current ?: last) as? CrewRider
         val station = (current ?: last) as? Station
         val close = { PinNav.tapped = null; Fuel.selected = null }
         GlassPanel(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).pointerInput(Unit) { detectTapGestures { } },
+            modifier = motionBlur(12.dp).fillMaxWidth().padding(bottom = 8.dp).pointerInput(Unit) { detectTapGestures { } },
             shape = RoundedCornerShape(22.dp),
             backdrop = backdrop,
             backdropSize = backdropSize,

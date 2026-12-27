@@ -2,6 +2,16 @@
 
 package com.leantrack.ui
 
+import android.os.Build
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.animateDp
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import com.leantrack.Options
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -33,6 +43,7 @@ private val morphSpring = BoundsTransform { _, _ ->
  */
 @Composable
 fun Modifier.morph(key: String, corner: Dp): Modifier {
+    if (Options.reducedMotion) return this
     val shared = LocalSharedScope.current ?: return this
     val screen = LocalScreenScope.current ?: return this
     return with(shared) {
@@ -45,5 +56,22 @@ fun Modifier.morph(key: String, corner: Dp): Modifier {
             resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
             clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner))
         )
+    }
+}
+
+/**
+ * Soft focus while something arrives or leaves: sharp when settled, blurred at either end.
+ * Android 12+ only; off with Reduced motions or Battery saver.
+ */
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+fun AnimatedVisibilityScope.motionBlur(max: Dp = 16.dp): Modifier {
+    if (Build.VERSION.SDK_INT < 31 || Options.reducedMotion || Options.batterySaver) return Modifier
+    val radius by transition.animateDp({ tween(300) }, label = "motionBlur") {
+        if (it == EnterExitState.Visible) 0.dp else max
+    }
+    return Modifier.graphicsLayer {
+        val px = radius.toPx()
+        renderEffect = if (px > 0.5f) BlurEffect(px, px, TileMode.Clamp) else null
     }
 }

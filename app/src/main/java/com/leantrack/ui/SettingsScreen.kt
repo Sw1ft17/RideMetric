@@ -141,6 +141,10 @@ fun SettingsScreen(
         }
         Section("APPEARANCE") {
             SettingRow(Glyph.GLASS, "Advanced textures", "Backdrop blur and glass surfaces (Android 12+ blur)", glassUi, onGlassUi)
+            Line()
+            SettingRow(Glyph.GLASS, "Reduced motions", "Simple fades, with no morphing or motion blur", Options.reducedMotion) {
+                Options.saveReducedMotion(it)
+            }
         }
         Section("DIAGNOSTICS") {
             LinkRow(Glyph.EXPORT, "Export sensor diagnostics", "Raw motion samples and lean estimate (CSV)", onExportDiagnostics)

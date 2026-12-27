@@ -1,5 +1,8 @@
 package com.leantrack.ui
 
+import com.leantrack.Options
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.CompositionLocalProvider
 import kotlin.math.pow
 import kotlinx.coroutines.launch
@@ -267,9 +270,13 @@ private fun CollapsiblePanel(title: String, open: Boolean, onToggle: () -> Unit,
             Text(title, Modifier.weight(1f), color = LeanTrackColors.CrispWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(if (open) "▲" else "▼", color = LeanTrackColors.ApexOrangeRed, fontSize = 12.sp)
         }
-        AnimatedVisibility(open) {
+        AnimatedVisibility(
+            open,
+            enter = if (Options.reducedMotion) fadeIn(tween(150)) else fadeIn() + expandVertically(),
+            exit = if (Options.reducedMotion) fadeOut(tween(150)) else fadeOut() + shrinkVertically()
+        ) {
             Column(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                motionBlur(8.dp).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = content
             )
         }
@@ -814,17 +821,6 @@ private fun MapButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HeatChip(label: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = LeanTrackColors.CrispWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(if (active) LeanTrackColors.ApexOrangeRed else LeanTrackColors.ScreenBackground.copy(alpha = 0.8f))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
-    )
-}
-
-@Composable
 fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMapEnabled: Boolean = true) {
     val ctx = LocalContext.current
     val ride = remember(id) { RideStore.load(ctx, id) }
@@ -846,10 +842,14 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     AnimatedContent(
         targetState = if (ride == null) 0 else if (showReplay) 2 else if (showShareOverlay) 1 else 0,
         modifier = Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground),
-        transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280)) },
+        transitionSpec = {
+            val ms = if (Options.reducedMotion) 150 else 280
+            fadeIn(tween(ms)) togetherWith fadeOut(tween(ms))
+        },
         label = "rideShare"
     ) { page ->
         CompositionLocalProvider(LocalScreenScope provides this) {
+        Box(motionBlur()) {
         if (page == 2 && ride != null) {
             Box(Modifier.morph("replay", 24.dp).fillMaxSize()) { RideReplayScreen(ride) { showReplay = false } }
         } else if (page == 1 && ride != null) {
@@ -917,10 +917,19 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     selectedTelemetryIndex = telemetryIndex,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (heatMapEnabled) Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HeatChip("LEAN", heat == HeatMode.LEAN) { heat = HeatMode.LEAN }
-                    HeatChip("SPEED", heat == HeatMode.SPEED) { heat = HeatMode.SPEED }
-                }
+                if (heatMapEnabled) SlidingSegments(
+                    labels = listOf("LEAN", "SPEED"),
+                    selected = heat.ordinal,
+                    onSelect = { heat = HeatMode.entries[it] },
+                    track = LeanTrackColors.ScreenBackground.copy(alpha = 0.8f),
+                    thumb = LeanTrackColors.ApexOrangeRed,
+                    selectedText = LeanTrackColors.CrispWhite,
+                    idleText = LeanTrackColors.CrispWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    segmentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                )
                 if (ride.points.size > 1) Text(
                     "▶  Replay",
                     color = LeanTrackColors.CrispWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -1109,6 +1118,7 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = LeanTrackColors.CrispWhite) } }
         )
     }
+        }
         }
         }
     }

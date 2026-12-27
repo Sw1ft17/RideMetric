@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import com.leantrack.Options
 import com.leantrack.crew.CrewLooks
 import android.content.Intent
 import androidx.compose.ui.text.style.TextAlign
@@ -146,6 +147,7 @@ fun CrewScreen(onBack: () -> Unit) {
         }
 
         AnimatedContent(connected, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { crewSwap() }, label = "crew") { connected ->
+            Box(motionBlur(10.dp)) {
         if (!connected) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -174,6 +176,7 @@ fun CrewScreen(onBack: () -> Unit) {
                     OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Rider name") }, singleLine = true)
                 }
                 AnimatedContent(busy, Modifier.fillMaxWidth(), transitionSpec = { crewSwap() }, label = "lobby") { busy ->
+            Box(motionBlur(10.dp)) {
                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                 if (busy) {
                     LeanSecondaryButton(onClick = { CrewManager.leaveRoom("Join cancelled") }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel") }
@@ -188,6 +191,7 @@ fun CrewScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().height(52.dp)
                     ) { Text("Create a crew") }
                     AnimatedContent(joining, Modifier.fillMaxWidth(), transitionSpec = { crewSwap() }, label = "join") { open ->
+            Box(motionBlur(10.dp)) {
                         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                             if (!open) Text("Join existing", Modifier.clickable { joining = true }.padding(12.dp), color = LeanTrackColors.UnitLabel, fontSize = 16.sp)
                             else {
@@ -199,10 +203,12 @@ fun CrewScreen(onBack: () -> Unit) {
                         ) { Text("Join crew") }
                             }
                         }
-                    }
+            }
+        }
                 }
                 }
-                }
+            }
+        }
                 GpsStatusLine()
                 Spacer(Modifier.height(16.dp))
             }
@@ -338,13 +344,15 @@ fun CrewScreen(onBack: () -> Unit) {
             }
         }
         }
+            }
         }
     }
 }
 
 /** New content fades and rises in while the old fades out, and the size eases between them. */
 private fun crewSwap() =
-    (fadeIn(tween(320, delayMillis = 90)) + slideInVertically(tween(380)) { it / 12 } + scaleIn(tween(380), initialScale = 0.96f))
+    if (Options.reducedMotion) fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+    else (fadeIn(tween(320, delayMillis = 90)) + slideInVertically(tween(380)) { it / 12 } + scaleIn(tween(380), initialScale = 0.96f))
         .togetherWith(fadeOut(tween(150)))
 
 @Composable

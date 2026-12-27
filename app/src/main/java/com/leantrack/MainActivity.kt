@@ -1,5 +1,9 @@
 package com.leantrack
 
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import com.leantrack.ui.motionBlur
+import androidx.compose.animation.core.snap
 import com.leantrack.ui.morph
 import com.leantrack.ui.LocalSharedScope
 import com.leantrack.ui.LocalScreenScope
@@ -195,7 +199,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     AnimatedContent(
                         targetState = screen,
                         transitionSpec = {
-                            (fadeIn(tween(280)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.98f)) togetherWith
+                            if (Options.reducedMotion) fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            else (fadeIn(tween(280)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.98f)) togetherWith
                                 fadeOut(tween(280))
                         },
                         label = "screen"
@@ -210,7 +215,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         }
                         CompositionLocalProvider(LocalSharedScope provides shared, LocalScreenScope provides this) {
                         saved.SaveableStateProvider(s.toString()) {
-                        Box(if (key == null) Modifier.fillMaxSize() else Modifier.morph(key, 24.dp).fillMaxSize()) {
+                        Box((if (key == null) Modifier else Modifier.morph(key, 24.dp)).then(motionBlur()).fillMaxSize()) {
                         CompositionLocalProvider(LocalGlassEnabled provides (glassUiEnabled && !Options.batterySaver)) {
                             when (s) {
                                 Screen.Dashboard -> Dashboard()
@@ -587,7 +592,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         }
                     }
 
-                    AnimatedVisibility(crewLive) {
+                    AnimatedVisibility(
+                        crewLive,
+                        enter = if (Options.reducedMotion) fadeIn(tween(150)) else fadeIn() + expandVertically(),
+                        exit = if (Options.reducedMotion) fadeOut(tween(150)) else fadeOut() + shrinkVertically()
+                    ) {
                         val pin = crewPin(crewState.riders)
                         val me = fix
                         var lastPin by remember { mutableStateOf(pin) }
@@ -598,13 +607,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             }
                             AnimatedVisibility(
                                 pin != null,
-                                enter = fadeIn(tween(260)) + expandHorizontally(tween(320), clip = false),
-                                exit = fadeOut(tween(200)) + shrinkHorizontally(tween(320), clip = false)
+                                enter = if (Options.reducedMotion) fadeIn(tween(150)) else fadeIn(tween(260)) + expandHorizontally(tween(320), clip = false),
+                                exit = if (Options.reducedMotion) fadeOut(tween(150)) else fadeOut(tween(200)) + shrinkHorizontally(tween(320), clip = false)
                             ) {
                                 (pin ?: lastPin)?.let { p ->
                                     LeanSecondaryButton(
                                         onClick = { PinNav.tapped = p.riderId },
-                                        modifier = Modifier.padding(start = 8.dp).height(40.dp)
+                                        modifier = motionBlur(8.dp).padding(start = 8.dp).height(40.dp)
                                     ) {
                                         val dist = if (me == null) "" else {
                                             val m = metersBetween(me.lat, me.lon, p.pinLat!!, p.pinLon!!)
@@ -636,11 +645,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             )
                             AnimatedVisibility(
                                 !mapState.following,
-                                enter = fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.5f),
-                                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.5f)
+                                enter = if (Options.reducedMotion) fadeIn(tween(150)) else fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.5f),
+                                exit = if (Options.reducedMotion) fadeOut(tween(150)) else fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.5f)
                             ) {
                                 GlassPanel(
-                                    modifier = Modifier.size(42.dp),
+                                    modifier = motionBlur(8.dp).size(42.dp),
                                     shape = CircleShape,
                                     backdrop = backdrop,
                                     backdropSize = mapSize,
@@ -669,7 +678,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     // Shrinks to a slim bar while you look around the map, and grows back on recentre.
                     var compact by remember { mutableStateOf(!mapState.following) }
                     LaunchedEffect(mapState.following) { compact = !mapState.following }
-                    val corner by animateDpAsState(if (compact) 34.dp else 26.dp, tween(320), label = "deckCorner")
+                    val corner by animateDpAsState(if (compact) 34.dp else 26.dp, if (Options.reducedMotion) snap() else tween(320), label = "deckCorner")
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().blockTouches()
                             .pointerInput(Unit) {
@@ -681,7 +690,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                     if (pulled < -24.dp.toPx()) compact = false
                                 }
                             }
-                            .graphicsLayer { alpha = enter; translationY = (1f - enter) * 110.dp.toPx() },
+                            .graphicsLayer { alpha = enter; translationY = if (Options.reducedMotion) 0f else (1f - enter) * 110.dp.toPx() },
                         shape = RoundedCornerShape(corner),
                         backdrop = backdrop,
                         backdropSize = mapSize,
@@ -691,14 +700,16 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         AnimatedContent(
                             targetState = compact,
                             transitionSpec = {
-                                (fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(300, delayMillis = 60), initialScale = 0.94f)) togetherWith
+                                if (Options.reducedMotion) fadeIn(tween(150)) togetherWith fadeOut(tween(100)) using SizeTransform { _, _ -> snap() }
+                                else (fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(300, delayMillis = 60), initialScale = 0.94f)) togetherWith
                                     fadeOut(tween(100)) using SizeTransform(clip = true) { _, _ -> spring(dampingRatio = 0.82f, stiffness = 420f) }
                             },
                             contentAlignment = Alignment.BottomCenter,
                             label = "deck"
                         ) { small ->
+                        val blur = motionBlur(12.dp)
                         if (small) Row(
-                            Modifier.fillMaxWidth().clickable { compact = false }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            blur.fillMaxWidth().clickable { compact = false }.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (showLeanHud) TelemetryCell(
@@ -720,7 +731,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             ) { Crossfade(recording, label = "rideSmall") { r -> Text(if (r) "Stop ride" else "Start ride", fontSize = 14.sp, maxLines = 1) } }
                         } else
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            blur.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
