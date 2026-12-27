@@ -142,6 +142,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        // Without this the system can lay its own band behind the navigation bar.
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         Options.load(applicationContext)
         Voice.init(applicationContext)
         engine = LeanEngine(getSharedPreferences("lean", MODE_PRIVATE))
