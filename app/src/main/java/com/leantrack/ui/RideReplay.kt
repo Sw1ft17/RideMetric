@@ -21,6 +21,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import kotlin.math.log2
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,26 +58,94 @@ private fun momentAt(ride: Ride, t: Float): Moment {
     return Moment(lo, f, mix(a.kmh, b.kmh), mix(a.lean, b.lean), mix(a.longitudinalG, b.longitudinalG), mix(a.altitudeM, b.altitudeM))
 }
 
-/** Map, whole route faintly, the part ridden so far in lean colours, and the rider. */
-private fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, proj: MapProjection, now: Moment) {
+private class Highlight(val index: Int, val title: String, val value: String)
+
+private fun highlights(ride: Ride): List<Highlight> {
+    val p = ride.points
+    val top = p.indices.maxByOrNull { p[it].kmh } ?: 0
+    val left = p.indices.minByOrNull { p[it].lean } ?: 0
+    val right = p.indices.maxByOrNull { p[it].lean } ?: 0
+    return buildList {
+        if (p[top].kmh > 5f) add(Highlight(top, "TOP SPEED", "${p[top].kmh.roundToInt()} km/h"))
+        if (p[left].lean < -10f) add(Highlight(left, "MAX LEFT", "${abs(p[left].lean).roundToInt()}°"))
+        if (p[right].lean > 10f) add(Highlight(right, "MAX RIGHT", "${p[right].lean.roundToInt()}°"))
+    }
+}
+
+/**
+ * Chase camera: starts on the whole route, dives to the rider, pulls back out at the end.
+ * It depends only on [t], so scrubbing (and later video export) gives the same picture.
+ */
+private fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: Float, window: Float, marks: List<Highlight>) {
+    val pts = ride.points
+    val xs = pts.minOf { worldX(it.lon) }..pts.maxOf { worldX(it.lon) }
+    val ys = pts.minOf { worldY(it.lat) }..pts.maxOf { worldY(it.lat) }
+    val fit = log2(minOf(size.width * 0.75 / ((xs.endInclusive - xs.start).coerceAtLeast(1e-7) * 384), size.height * 0.6 / ((ys.endInclusive - ys.start).coerceAtLeast(1e-7) * 384))).coerceIn(3.0, 16.0)
+
+    var lat = 0.0
+    var lon = 0.0
+    var kmh = 0f
+    for (k in -2..2) {
+        val m = momentAt(ride, (t + k * window / 2f).coerceIn(0f, total))
+        val a = pts[m.index]
+        val b = pts[minOf(m.index + 1, pts.lastIndex)]
+        lat += (a.lat + (b.lat - a.lat) * m.f) / 5
+        lon += (a.lon + (b.lon - a.lon) * m.f) / 5
+        kmh += m.kmh / 5
+    }
+    val p = t / total
+    val edge = (minOf(p, 1f - p) / 0.1f).coerceIn(0f, 1f)
+    val dive = (edge * edge * (3f - 2f * edge)).toDouble()
+    val zoom = fit + (16.0 - (kmh / 100.0).coerceIn(0.0, 1.2) - fit) * dive
+    val midLat = (pts.minOf { it.lat } + pts.maxOf { it.lat }) / 2
+    val midLon = (pts.minOf { it.lon } + pts.maxOf { it.lon }) / 2
+    val proj = FollowProjection(midLat + (lat - midLat) * dive, midLon + (lon - midLon) * dive, zoom,
+        size.width, size.height, size.width / 2f, size.height * 0.45f)
+    fun at(i: Int) = proj.at(pts[i].lat, pts[i].lon)
+
     drawRect(LeanTrackColors.ScreenBackground)
     drawTiles(ctx, proj.tiles())
-    val width = 4.dp.toPx()
-    for (i in 1..ride.points.lastIndex) {
-        drawLine(LeanTrackColors.MutedSteel.copy(alpha = 0.35f), proj.at(i - 1), proj.at(i), width, StrokeCap.Round)
-    }
+    val now = momentAt(ride, t)
+    val width = 5.dp.toPx()
+    for (i in now.index + 1..pts.lastIndex) drawLine(LeanTrackColors.MutedSteel.copy(alpha = 0.35f), at(i - 1), at(i), width * 0.6f, StrokeCap.Round)
+    val from = at(now.index)
+    val me = from + (at(minOf(now.index + 1, pts.lastIndex)) - from) * now.f
     for (i in 1..now.index) {
-        drawLine(leanColorFor(abs(ride.points[i].lean)), proj.at(i - 1), proj.at(i), width, StrokeCap.Round)
+        val c = leanColorFor(abs(pts[i].lean))
+        if (i > now.index - 25) drawLine(c.copy(alpha = 0.012f * (i - now.index + 25)), at(i - 1), at(i), width * 3f, StrokeCap.Round)
+        drawLine(c, at(i - 1), at(i), width, StrokeCap.Round)
     }
-    drawEndBadges(proj.at(0), proj.at(ride.points.lastIndex), 13.dp.toPx())
-    val from = proj.at(now.index)
-    val to = proj.at(minOf(now.index + 1, ride.points.lastIndex))
-    val me = from + (to - from) * now.f
     val colour = leanColorFor(abs(now.lean))
     drawLine(colour, from, me, width, StrokeCap.Round)
-    drawCircle(colour.copy(alpha = 0.25f), 16.dp.toPx(), me)
-    drawCircle(LeanTrackColors.CrispWhite, 8.dp.toPx(), me)
+    drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
+    // A ring bursts from each highlight as the rider reaches it.
+    for (h in marks) {
+        val age = (t - pts[h.index].tMs) / (window * 1.5f)
+        if (age in 0f..1f) drawCircle(LeanTrackColors.ApexOrangeRed.copy(alpha = 1f - age), 10.dp.toPx() + 60.dp.toPx() * age, at(h.index), style = Stroke(3.dp.toPx()))
+    }
+    drawCircle(colour.copy(alpha = 0.25f), 22.dp.toPx(), me)
+    drawCircle(LeanTrackColors.CrispWhite, 9.dp.toPx(), me)
     drawCircle(colour, 6.dp.toPx(), me)
+}
+
+/** A half dial with a bike that tips over as the rider leans. */
+@Composable
+private fun LeanDial(lean: Float, modifier: Modifier) {
+    Canvas(modifier) {
+        val c = Offset(size.width / 2f, size.height - 6.dp.toPx())
+        val r = minOf(size.width / 2f, size.height) - 8.dp.toPx()
+        val box = Offset(c.x - r, c.y - r)
+        val arc = Size(r * 2, r * 2)
+        val colour = leanColorFor(abs(lean))
+        val w = 6.dp.toPx()
+        drawArc(LeanTrackColors.GaugeTrack, 180f, 180f, false, box, arc, style = Stroke(w, cap = StrokeCap.Round))
+        drawArc(colour, 270f, lean.coerceIn(-65f, 65f), false, box, arc, style = Stroke(w, cap = StrokeCap.Round))
+        rotate(lean.coerceIn(-65f, 65f), c) {
+            drawLine(LeanTrackColors.CrispWhite, c, Offset(c.x, c.y - r * 0.7f), 5.dp.toPx(), StrokeCap.Round)
+            drawCircle(colour, 7.dp.toPx(), Offset(c.x, c.y - r * 0.7f))
+            drawLine(LeanTrackColors.CrispWhite, Offset(c.x - 11.dp.toPx(), c.y - r * 0.5f), Offset(c.x + 11.dp.toPx(), c.y - r * 0.5f), 3.dp.toPx(), StrokeCap.Round)
+        }
+    }
 }
 
 @Composable
@@ -123,8 +199,6 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(true) }
     // How long the whole ride takes to play back, in seconds.
     var length by remember { mutableIntStateOf(30) }
-    // Rides without GPS altitude would only show a row of zeros.
-    val hasAlt = remember { ride.points.any { it.altitudeM != 0f } }
 
     LaunchedEffect(playing, length) {
         var last = withFrameMillis { it }
@@ -142,20 +216,39 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("‹  Replay", Modifier.clickable(onClick = onClose).padding(vertical = 8.dp), color = LeanTrackColors.CrispWhite,
             fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).clipToBounds()) {
-            val w = constraints.maxWidth.toFloat()
-            val h = constraints.maxHeight.toFloat()
-            val pad = minOf(w, h) * 0.12f
-            val proj = remember(w, h) { MapProjection(ride.points, w, h, pad) }
-            Canvas(Modifier.fillMaxSize()) { drawReplayMap(ctx, ride, proj, momentAt(ride, t)) }
+        val window = total / length * 1.2f
+        val marks = remember { highlights(ride) }
+        val travelled = remember {
+            ride.points.zipWithNext { a, b ->
+                val out = FloatArray(1)
+                android.location.Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, out)
+                out[0]
+            }.runningFold(0f, Float::plus)
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).clipToBounds()) {
+            Canvas(Modifier.fillMaxSize()) { drawReplayMap(ctx, ride, t, total, window, marks) }
+            val shout = marks.lastOrNull { t - ride.points[it.index].tMs in 0f..window * 2f }
+            var shown by remember { mutableStateOf<Highlight?>(null) }
+            if (shout != null) shown = shout
+            androidx.compose.animation.AnimatedVisibility(shout != null, Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+                enter = scaleIn(initialScale = 0.6f) + fadeIn(), exit = scaleOut(targetScale = 0.8f) + fadeOut()) {
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).background(LeanTrackColors.ApexOrangeRed).padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(shown?.title ?: "", color = LeanTrackColors.CrispWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(shown?.value ?: "", color = LeanTrackColors.CrispWhite, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                }
+            }
             Text(MapAttribution, Modifier.align(Alignment.BottomEnd).padding(8.dp), color = LeanTrackColors.UnitLabel, fontSize = 9.sp)
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LeanTrackColors.GaugeTrack).padding(vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth().height(104.dp), verticalAlignment = Alignment.CenterVertically) {
             Readout("KM/H", "${now.kmh.roundToInt()}", Modifier.weight(1f))
-            val side = if (now.lean < -0.5f) " L" else if (now.lean > 0.5f) " R" else ""
-            Readout("LEAN", "${abs(now.lean).roundToInt()}°$side", Modifier.weight(1f), leanColorFor(abs(now.lean)))
-            Readout("LONG G", "%+.2f".format(now.g), Modifier.weight(1f))
-            if (hasAlt) Readout("ALT M", "${now.alt.roundToInt()}", Modifier.weight(1f))
+            Column(Modifier.weight(1.6f), horizontalAlignment = Alignment.CenterHorizontally) {
+                LeanDial(now.lean, Modifier.fillMaxWidth().height(72.dp))
+                val side = if (now.lean < -0.5f) " L" else if (now.lean > 0.5f) " R" else ""
+                Readout("LEAN", "${abs(now.lean).roundToInt()}°$side", Modifier, leanColorFor(abs(now.lean)))
+            }
+            val km = travelled[now.index] / 1000f
+            Readout("KM", "%.1f".format(km), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(formatClock(t.toLong()), style = timeStyle)

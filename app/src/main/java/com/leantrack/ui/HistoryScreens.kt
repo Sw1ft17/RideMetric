@@ -669,12 +669,14 @@ private fun RouteView(
         }
         // Peak telemetry badges are drawn upright in screen space so they never turn upside down.
         if (points.size >= 2) {
-            drawEndBadges(screenPos(proj.at(0)), screenPos(proj.at(points.lastIndex)), 13.dp.toPx())
             for (m in markers) {
                 val isSelected = m === selected
                 val badgeRadius = (if (isSelected) 17.dp else 13.5.dp).toPx()
                 drawPeak(m.kind, shown[markers.indexOf(m)], badgeRadius, isSelected)
             }
+            var end = screenPos(proj.at(points.lastIndex))
+            if (shown.any { (it - end).getDistance() < 28.dp.toPx() }) end += Offset(0f, 30.dp.toPx())
+            drawEndBadges(screenPos(proj.at(0)), end, 13.dp.toPx())
         }
     }
     Row(
@@ -784,6 +786,18 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(LeanTrackColors.GaugeTrack)) {
                         DropdownMenuItem(
+                            text = { Text("Export CSV", color = LeanTrackColors.CrispWhite) },
+                            onClick = {
+                    menuOpen = false
+                    val csv = buildString {
+                        appendLine("time_ms,latitude,longitude,speed_kmh,lean_deg,longitudinal_g,altitude_m")
+                        ride.points.forEach { p -> appendLine("${p.tMs},${p.lat},${p.lon},${p.kmh},${p.lean},${p.longitudinalG},${p.altitudeM}") }
+                    }
+                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "RideMetric ride ${ride.summary.id} telemetry CSV"); putExtra(Intent.EXTRA_TEXT, csv) }
+                    ctx.startActivity(Intent.createChooser(send, "Export ride telemetry"))
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Delete ride", color = LeanTrackColors.DestructiveRed) },
                             onClick = { menuOpen = false; confirmDelete = true }
                         )
@@ -797,6 +811,77 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             val s = ride.summary
             val showPb = rides.size >= 2
             val markers = remember(ride) { peakMarkers(ride.points) }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(380.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(LeanTrackColors.GaugeTrack)
+                    .glassRim(RoundedCornerShape(18.dp))
+            ) {
+                RouteView(
+                    points = ride.points,
+                    mode = heat,
+                    markers = markers,
+                    selected = selected,
+                    onSelect = { selected = it },
+                    heatMapEnabled = heatMapEnabled,
+                    selectedTelemetryIndex = telemetryIndex,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (heatMapEnabled) Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HeatChip("LEAN", heat == HeatMode.LEAN) { heat = HeatMode.LEAN }
+                    HeatChip("SPEED", heat == HeatMode.SPEED) { heat = HeatMode.SPEED }
+                }
+                if (ride.points.size > 1) Text(
+                    "▶  Replay ride",
+                    color = LeanTrackColors.CrispWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+                        .clip(RoundedCornerShape(50)).background(LeanTrackColors.ApexOrangeRed)
+                        .clickable { showReplay = true }.padding(horizontal = 22.dp, vertical = 11.dp)
+                )
+                Text(
+                    MapAttribution,
+                    color = LeanTrackColors.CrispWhite.copy(alpha = 0.85f),
+                    fontSize = 8.5.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .background(LeanTrackColors.ScreenBackground.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (heatMapEnabled) Legend(heat, Modifier.fillMaxWidth())
+            val sel = selected
+            if (sel == null) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        PeakLegendBadge(Peak.SPEED)
+                        Text("Top speed", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PeakLegendBadge(Peak.LEFT)
+                        PeakLegendBadge(Peak.RIGHT)
+                        Text("Lean L/R", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("Tap for details", color = LeanTrackColors.MutedSteel, fontSize = 11.sp)
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PeakLegendBadge(sel.kind)
+                    Text(markerInfo(sel, ride.points), color = LeanTrackColors.CrispWhite, fontSize = 13.sp)
+                }
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -938,87 +1023,6 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                         Text("−${descent.roundToInt()} m descent", color = LeanTrackColors.SignalAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text("GPS altitude · grade is estimated between recorded fixes", color = LeanTrackColors.UnitLabel, fontSize = 10.sp)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (ride.points.size > 1) LeanSecondaryButton(onClick = { showReplay = true }, modifier = Modifier.weight(1f)) {
-                    Text("REPLAY", fontSize = 12.sp)
-                }
-                LeanSecondaryButton(onClick = {
-                    val csv = buildString {
-                        appendLine("time_ms,latitude,longitude,speed_kmh,lean_deg,longitudinal_g,altitude_m")
-                        ride.points.forEach { p -> appendLine("${p.tMs},${p.lat},${p.lon},${p.kmh},${p.lean},${p.longitudinalG},${p.altitudeM}") }
-                    }
-                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/csv"; putExtra(Intent.EXTRA_SUBJECT, "RideMetric ride ${s.id} telemetry CSV"); putExtra(Intent.EXTRA_TEXT, csv) }
-                    ctx.startActivity(Intent.createChooser(send, "Export ride telemetry"))
-                    }, modifier = Modifier.weight(1f)) { Text("EXPORT RIDE CSV", fontSize = 12.sp) }
-            }
-            if (heatMapEnabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    HeatChip("LEAN", heat == HeatMode.LEAN) { heat = HeatMode.LEAN }
-                    HeatChip("SPEED", heat == HeatMode.SPEED) { heat = HeatMode.SPEED }
-                }
-            } else {
-                Text("Route heat map disabled in Settings", color = LeanTrackColors.UnitLabel, fontSize = 12.sp)
-            }
-            if (heatMapEnabled) Legend(heat, Modifier.fillMaxWidth())
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(320.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(LeanTrackColors.GaugeTrack)
-                    .glassRim(RoundedCornerShape(18.dp))
-            ) {
-                RouteView(
-                    points = ride.points,
-                    mode = heat,
-                    markers = markers,
-                    selected = selected,
-                    onSelect = { selected = it },
-                    heatMapEnabled = heatMapEnabled,
-                    selectedTelemetryIndex = telemetryIndex,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Text(
-                    MapAttribution,
-                    color = LeanTrackColors.CrispWhite.copy(alpha = 0.85f),
-                    fontSize = 8.5.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .background(LeanTrackColors.ScreenBackground.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-            val sel = selected
-            if (sel == null) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        PeakLegendBadge(Peak.SPEED)
-                        Text("Top speed", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        PeakLegendBadge(Peak.LEFT)
-                        PeakLegendBadge(Peak.RIGHT)
-                        Text("Lean L/R", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text("Tap for details", color = LeanTrackColors.MutedSteel, fontSize = 11.sp)
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PeakLegendBadge(sel.kind)
-                    Text(markerInfo(sel, ride.points), color = LeanTrackColors.CrispWhite, fontSize = 13.sp)
                 }
             }
         }
