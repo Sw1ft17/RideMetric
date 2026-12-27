@@ -1,10 +1,7 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculateRotation
-import androidx.compose.foundation.gestures.calculatePan
 import com.leantrack.ride.RideRecorder
 import com.leantrack.AppLog
 import androidx.compose.runtime.remember
@@ -130,6 +127,20 @@ class LiveMapState {
 
     /** A button press waiting to be animated by the map; a drag or pinch cancels it. */
     internal var homing by mutableStateOf<Homing?>(null)
+
+    /**
+     * Makes whatever is at the map's centre the new [free] spot, so zoom, twist and the compass
+     * always turn about the centre rather than a point left behind by a drag.
+     */
+    internal fun settle(size: Size, zoom: Double) {
+        val c = free ?: return
+        if (pan == Offset.Zero) return
+        val a = Offset(size.width / 2f, size.height * 0.40f) + pan
+        val proj = FollowProjection(c.lat, c.lon, zoom, size.width, size.height, a.x, a.y)
+        val (lat, lon) = proj.latLonAt(a + rotateOffset(Offset.Zero - pan, -rotationDeg))
+        free = LiveFix(lat, lon, c.bearing)
+        pan = Offset.Zero
+    }
 
     fun recenter() {
         homing = Homing.FOLLOW
@@ -478,6 +489,7 @@ internal fun LiveMap(
         })) { v, _ -> state.pinDrop = v }
     }
 
+    var viewSize by remember { mutableStateOf<Size?>(null) }
     var holdAt by remember { mutableStateOf<Offset?>(null) }
     var holdFill by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(holdAt) {
@@ -518,101 +530,31 @@ internal fun LiveMap(
                     holdAt = null
                 }
             }
-        }.pointerInput(Unit) {
-            awaitEachGesture {
-                val first = awaitFirstDown(requireUnconsumed = false)
-                var pinched = false
-                var dragging = false
-                var dragged = Offset.Zero
-                // What to restore if a "drag" turns out to be the first finger of a pinch.
-                val freeBefore = state.free
-                val panBefore = state.pan
-                var dragStartedAt = 0L
-                // Where the pinch landed; held still until the set of fingers changes.
-                var pinchAt = Offset.Zero
-                var pinchIds = emptySet<PointerId>()
-                // Twisting only counts once it's clearly on purpose.
-                var twist = 0f
-                var rawRot: Float? = null
-                try {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val down = event.changes.count { it.pressed }
-                        if (down == 0) break
-                        val f = fixNow ?: continue
-                        if (down >= 2) {
-                            if (!pinched && dragStartedAt != 0L &&
-                                event.changes.first().uptimeMillis - dragStartedAt < 250L
-                            ) {
-                                state.free = freeBefore
-                                state.pan = panBefore
-                            }
-                            pinched = true
-                            state.touching = true
-                            state.homing = null
-                            val fingers = event.changes.filter { it.pressed }
-                            val ids = fingers.mapTo(HashSet()) { it.id }
-                            if (ids != pinchIds) {
-                                pinchIds = ids
-                                pinchAt = fingers.fold(Offset.Zero) { sum, c -> sum + c.position } / fingers.size.toFloat()
-                            }
-                            val old = state.manualZoom ?: autoNow
-                            val new = (old + log2(event.calculateZoom().toDouble())).coerceIn(2.0, 19.0)
-
-                            val step = event.calculateRotation()
-                            twist += step
-                            if (rawRot == null && abs(twist) > 10f) rawRot = state.rotationDeg
-                            var turn = 0f
-                            rawRot?.let {
-                                val raw = normalizeHeadingDeg(it + step)
-                                rawRot = raw
-                                // Gentle magnetic snap within 2° of North-up when twisting back.
-                                val next = if (abs(raw) < 2f) 0f else raw
-                                turn = normalizeHeadingDeg(next - state.rotationDeg)
-                                state.rotationDeg = next
-                            }
-
-                            val base = Offset(size.width / 2f, size.height * 0.40f)
-                            val scale = 2.0.pow(new - old).toFloat()
-                            if (rawRot != null) {
-                                // Twisting: the map turns about the midpoint of the fingers and stays
-                                // under them. This lets go of the rider until recentred.
-                                if (state.free == null) state.free = f
-                                val was = event.calculateCentroid(useCurrent = false)
-                                val now = event.calculateCentroid(useCurrent = true)
-                                if (was != Offset.Unspecified && now != Offset.Unspecified) {
-                                    state.pan = now - base + rotateOffset((base + state.pan - was) * scale, turn)
-                                }
-                            } else if (state.free != null) {
-                                // Pinch only: the spot it landed on stays put, so the map can't slide.
-                                val q = pinchAt - base
-                                state.pan = q + (state.pan - q) * scale
-                            }
-                            state.manualZoom = new
-                        } else if (!pinched) {
-                            // After a pinch, lift both fingers before dragging. The next touch drags at once.
-                            val now = event.changes.first().uptimeMillis
-                            val move = event.calculatePan()
-                            dragged += move
-                            if (!dragging && dragged.getDistance() > viewConfiguration.touchSlop) {
-                                dragging = true
-                                if (dragStartedAt == 0L) dragStartedAt = now
-                            }
-                            if (dragging) {
-                                state.touching = true
-                                state.homing = null
-                                if (state.free == null) state.free = f
-                                state.pan += move
-                            }
-                        }
-                    }
-                } finally {
-                    state.touching = false
-                    if (pinched) AppLog.d("Map", "pinch end free=${state.free != null} pan=${state.pan.x.toInt()},${state.pan.y.toInt()} " +
-                        "zoom=${state.manualZoom} rot=${state.rotationDeg}")
+        }.mapGestures(
+            key = Unit,
+            rotation = { state.rotationDeg },
+            onRotate = { state.rotationDeg = it },
+            // The map centre (the rider, while following) is the fixed point.
+            onZoom = { state.manualZoom = ((state.manualZoom ?: autoNow) + log2(it.toDouble())).coerceIn(2.0, 19.0) },
+            onDrag = { move ->
+                fixNow?.let { f ->
+                    if (state.free == null) state.free = f
+                    state.pan += move
+                    state.settle(viewSize ?: return@let, state.manualZoom ?: autoNow)
                 }
+            },
+            hold = {
+                viewSize?.let { state.settle(it, state.manualZoom ?: autoNow) }
+                val free = state.free
+                val pan = state.pan
+                val restore: () -> Unit = { state.free = free; state.pan = pan }
+                restore
+            },
+            onTouch = {
+                state.touching = it
+                if (it) state.homing = null
             }
-        }
+        ).onSizeChanged { viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
     ) {
         drawLiveMap(ctx, size, fix, speedKmh, state, crewRiders, lost)
         holdAt?.let { at ->

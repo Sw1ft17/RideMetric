@@ -1,5 +1,10 @@
 package com.leantrack.ui
 
+import kotlin.math.pow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.animate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.asPaddingValues
@@ -21,7 +26,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -639,6 +643,8 @@ private fun RouteView(
     var zoom by remember(points) { mutableStateOf(1f) }
     var pan by remember(points) { mutableStateOf(Offset.Zero) }
     var rotationDeg by remember(points) { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    var homing by remember(points) { mutableStateOf<Job?>(null) }
 
     val w = boxSize.width.toFloat()
     val h = boxSize.height.toFloat()
@@ -685,23 +691,23 @@ private fun RouteView(
             .fillMaxSize()
             .graphicsLayer()
             .onSizeChanged { boxSize = it }
-            .pointerInput(Unit) {
-                detectTransformGestures { centroid, panChange, zoomChange, rotationChange ->
-                    val z = (zoom * zoomChange).coerceIn(projNow.minZoom(), projNow.maxZoom())
-                    val g = z / zoom
-                    val c = Offset(size.width / 2f, size.height / 2f)
-
-                    // Convert screen centroid & pan delta into unrotated map space so focal point stays locked.
-                    val relScreen = centroid - c
-                    val relMap = rotateOffset(relScreen, -rotationDeg)
-                    val panMap = rotateOffset(panChange, -rotationDeg)
-                    pan = relMap * (g - 1f) + pan * g + panMap
+            .mapGestures(
+                key = points,
+                rotation = { rotationDeg },
+                onRotate = { rotationDeg = it },
+                onZoom = {
+                    val z = (zoom * it).coerceIn(projNow.minZoom(), projNow.maxZoom())
+                    pan *= z / zoom
                     zoom = z
-
-                    val nextRot = normalizeHeadingDeg(rotationDeg + rotationChange)
-                    rotationDeg = if (abs(nextRot) < 2f && abs(rotationChange) < 2.5f) 0f else nextRot
-                }
-            }
+                },
+                onDrag = { pan += rotateOffset(it, -rotationDeg) },
+                hold = {
+                    val held = pan
+                    val restore: () -> Unit = { pan = held }
+                    restore
+                },
+                onTouch = { if (it) homing?.cancel() }
+            )
             .pointerInput(proj, markers, rotationDeg, extraPad) {
                 detectTapGestures { tap ->
                     val reach = 36.dp.toPx()
@@ -751,9 +757,31 @@ private fun RouteView(
         FadingCompass(
             rotationDeg = rotationDeg,
             visible = abs(normalizeHeadingDeg(rotationDeg)) >= 1.5f,
-            onResetNorth = { rotationDeg = 0f }
+            onResetNorth = {
+                homing?.cancel()
+                homing = scope.launch {
+                    val from = normalizeHeadingDeg(rotationDeg)
+                    animate(0f, 1f, animationSpec = tween(450, easing = FastOutSlowInEasing)) { v, _ ->
+                        rotationDeg = from * (1f - v)
+                    }
+                }
+            }
         )
-        MapButton("FIT") { zoom = 1f; pan = Offset.Zero; rotationDeg = 0f }
+        MapButton("FIT") {
+            homing?.cancel()
+            homing = scope.launch {
+                val fromRot = normalizeHeadingDeg(rotationDeg)
+                val z0 = zoom
+                val p0 = pan
+                animate(0f, 1f, animationSpec = tween(750, easing = FastOutSlowInEasing)) { v, _ ->
+                    val z = z0 * (1f / z0).pow(v)
+                    // The gap closes evenly on screen: it must shrink faster as the map grows.
+                    pan = p0 * (z / z0) * ((1f - v) * min(1f, z0 / z))
+                    zoom = z
+                    rotationDeg = fromRot * (1f - v)
+                }
+            }
+        }
     }
     ScaleBar(proj.metersPerPixel(), Modifier.align(Alignment.BottomStart).padding(8.dp))
     if (TileCache.failures.intValue > 0) {
