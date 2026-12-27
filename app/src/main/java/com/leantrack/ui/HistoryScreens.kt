@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -223,6 +224,31 @@ private fun Legend(mode: HeatMode, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * A graph line cut down to 300 columns, keeping each column's highest and lowest sample so peaks survive.
+ * [y] gives a sample's height as a fraction from the top.
+ */
+private fun graphPath(count: Int, area: Size, y: (Int) -> Float): Path {
+    val path = Path()
+    if (count < 2) return path
+    val columns = minOf(count, 300)
+    fun add(i: Int) {
+        val x = i * area.width / (count - 1)
+        if (path.isEmpty) path.moveTo(x, y(i) * area.height) else path.lineTo(x, y(i) * area.height)
+    }
+    for (c in 0 until columns) {
+        var low = c * count / columns
+        var high = low
+        for (i in low until (c + 1) * count / columns) {
+            if (y(i) < y(low)) low = i
+            if (y(i) > y(high)) high = i
+        }
+        add(minOf(low, high))
+        if (low != high) add(maxOf(low, high))
+    }
+    return path
 }
 
 /** A labelled button that drops its content down when tapped. */
@@ -959,32 +985,25 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-                                drawLine(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Offset(0f, size.height * 0.5f),
-                                    Offset(size.width, size.height * 0.5f),
-                                    1.dp.toPx()
-                                )
-                                if (ride.points.size > 1) {
-                                    val maxSpeed = (ride.points.maxOfOrNull { it.kmh } ?: 1f).coerceAtLeast(1f)
-                                    val step = size.width / (ride.points.size - 1)
-                                    for (i in 1 until ride.points.size) {
-                                        val a = ride.points[i - 1]; val b = ride.points[i]
-                                        val y1 = size.height * (1f - a.kmh / maxSpeed)
-                                        val y2 = size.height * (1f - b.kmh / maxSpeed)
-                                        drawLine(LeanTrackColors.TelemetryCyan, Offset((i - 1) * step, y1), Offset(i * step, y2), 2.dp.toPx())
-                                        val leanY1 = size.height * (0.5f - a.lean.coerceIn(-60f, 60f) / 120f)
-                                        val leanY2 = size.height * (0.5f - b.lean.coerceIn(-60f, 60f) / 120f)
-                                        drawLine(LeanTrackColors.ApexOrangeRed, Offset((i - 1) * step, leanY1), Offset(i * step, leanY2), 1.5.dp.toPx())
-                                        val gY1 = size.height * (0.5f - a.longitudinalG.coerceIn(-1.5f, 1.5f) / 3f)
-                                        val gY2 = size.height * (0.5f - b.longitudinalG.coerceIn(-1.5f, 1.5f) / 3f)
-                                        drawLine(LeanTrackColors.HeatGreen, Offset((i - 1) * step, gY1), Offset(i * step, gY2), 1.3.dp.toPx())
+                            Spacer(Modifier.fillMaxWidth().height(72.dp).drawWithCache {
+                                // Built once per size; frames while expanding or scrolling only redraw three paths.
+                                val pts = ride.points
+                                val maxSpeed = (pts.maxOfOrNull { it.kmh } ?: 1f).coerceAtLeast(1f)
+                                val speed = graphPath(pts.size, size) { 1f - pts[it].kmh / maxSpeed }
+                                val lean = graphPath(pts.size, size) { 0.5f - pts[it].lean.coerceIn(-60f, 60f) / 120f }
+                                val force = graphPath(pts.size, size) { 0.5f - pts[it].longitudinalG.coerceIn(-1.5f, 1.5f) / 3f }
+                                onDrawBehind {
+                                    drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, size.height * 0.5f),
+                                        Offset(size.width, size.height * 0.5f), 1.dp.toPx())
+                                    if (pts.size > 1) {
+                                        drawPath(speed, LeanTrackColors.TelemetryCyan, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                                        drawPath(lean, LeanTrackColors.ApexOrangeRed, style = Stroke(1.5.dp.toPx(), join = StrokeJoin.Round))
+                                        drawPath(force, LeanTrackColors.HeatGreen, style = Stroke(1.3.dp.toPx(), join = StrokeJoin.Round))
+                                        val cx = telemetryIndex.coerceIn(pts.indices) * size.width / (pts.size - 1)
+                                        drawLine(LeanTrackColors.CrispWhite, Offset(cx, 0f), Offset(cx, size.height), 1.5.dp.toPx())
                                     }
-                                    val cx = telemetryIndex.coerceIn(ride.points.indices) * step
-                                    drawLine(LeanTrackColors.CrispWhite, Offset(cx, 0f), Offset(cx, size.height), 1.5.dp.toPx())
                                 }
-                            }
+                            })
                             Slider(
                                 value = telemetryIndex.toFloat(),
                                 onValueChange = { telemetryIndex = it.roundToInt().coerceIn(ride.points.indices) },
@@ -1035,17 +1054,11 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                 val minElev = elevationPoints.minOf { it.altitudeM }
                 val maxElev = elevationPoints.maxOf { it.altitudeM }
                 CollapsiblePanel("ELEVATION PROFILE", elevationOpen, { elevationOpen = !elevationOpen }) {
-                    Canvas(Modifier.fillMaxWidth().height(90.dp)) {
+                    Spacer(Modifier.fillMaxWidth().height(90.dp).drawWithCache {
                         val span = (maxElev - minElev).coerceAtLeast(1f)
-                        val step = size.width / (elevationPoints.size - 1).coerceAtLeast(1)
-                        for (i in 1 until elevationPoints.size) {
-                            val a = elevationPoints[i - 1].altitudeM
-                            val b = elevationPoints[i].altitudeM
-                            val y1 = size.height * (1f - (a - minElev) / span)
-                            val y2 = size.height * (1f - (b - minElev) / span)
-                            drawLine(LeanTrackColors.TelemetryCyan, Offset((i - 1) * step, y1), Offset(i * step, y2), 2.5.dp.toPx())
-                        }
-                    }
+                        val line = graphPath(elevationPoints.size, size) { 1f - (elevationPoints[it].altitudeM - minElev) / span }
+                        onDrawBehind { drawPath(line, LeanTrackColors.TelemetryCyan, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round)) }
+                    })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${minElev.roundToInt()} m low", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
                         Text("+${ascent.roundToInt()} m ascent", color = LeanTrackColors.HeatGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
