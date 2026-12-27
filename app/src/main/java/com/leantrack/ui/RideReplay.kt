@@ -177,7 +177,7 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
     // The farther out the camera, the bigger the blip: from street zoom (15.5) up to full size at 13.5 and beyond.
     val far = ((15.5 - proj.zoom) / 2.0).coerceIn(0.0, 1.0).toFloat()
-    val radius = (11f + 5f * far).dp.toPx()
+    val radius = (13f + 3f * far).dp.toPx()
     if (photo == null) {
         drawCircle(colour.copy(alpha = 0.25f), radius * 1.3f, me)
         drawCircle(colour, radius * 0.7f, me)
