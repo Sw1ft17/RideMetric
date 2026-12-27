@@ -207,16 +207,21 @@ private fun Legend(mode: HeatMode, modifier: Modifier = Modifier) {
         LeanTrackColors.HeatOrange to "121–150",
         LeanTrackColors.HeatRed to "151+"
     )
+    // One continuous bar in equal steps, each range written under its colour.
     Row(
-        modifier.glass(RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier.glass(RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for ((c, label) in items) {
-            Box(Modifier.width(10.dp).height(10.dp).background(c, RoundedCornerShape(5.dp)))
-            Text(label, Modifier.padding(start = 4.dp), color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
+        Text(if (mode == HeatMode.LEAN) "LEAN" else "KM/H", Modifier.width(38.dp), color = LeanTrackColors.UnitLabel,
+            fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        items.forEachIndexed { i, (c, label) ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val left = if (i == 0) 3.dp else 0.dp
+                val right = if (i == items.lastIndex) 3.dp else 0.dp
+                Box(Modifier.fillMaxWidth().height(5.dp).background(c, RoundedCornerShape(left, right, right, left)))
+                Text(label, Modifier.padding(top = 3.dp), color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
+            }
         }
-        if (mode == HeatMode.SPEED) Text("km/h", color = LeanTrackColors.UnitLabel, fontSize = 9.sp, maxLines = 1)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import com.leantrack.crew.CrewLooks
 import android.content.Intent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
@@ -160,11 +161,7 @@ fun CrewScreen(onBack: () -> Unit) {
                     ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.size(128.dp).clip(CircleShape).background(Color(rider.accent)), contentAlignment = Alignment.Center) {
-                        val photo = rider.photo
-                        if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize())
-                        else Text(name.take(1).uppercase(), color = LeanTrackColors.ScreenBackground, fontSize = 48.sp, fontWeight = FontWeight.Black)
-                    }
+                    RiderAvatar(rider.photo?.asImageBitmap(), name, Color(rider.accent), 128.dp)
                 }
                 Text(
                     "Share a code and see your crew live on the map, wherever they are.",
@@ -352,9 +349,10 @@ private fun crewSwap() =
 private fun CrewRiderRow(rider: CrewRider) {
     val live = rider.lat != null && rider.lon != null
     Row(Modifier.fillMaxWidth().groupCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).background(leanColorFor(abs(rider.leanDeg)), CircleShape), contentAlignment = Alignment.Center) {
-            Text(rider.name.take(1).uppercase(), color = LeanTrackColors.ScreenBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
+        val look = CrewLooks.byRider[rider.riderId]
+        val mine = RiderProfile.current.takeIf { rider.isSelf }
+        RiderAvatar(mine?.photo?.asImageBitmap() ?: look?.photo, rider.name,
+            Color(mine?.accent ?: look?.accent ?: RiderProfile.current.accent), 44.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

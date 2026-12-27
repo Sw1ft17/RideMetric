@@ -1,5 +1,9 @@
 package com.leantrack.ui
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.ImageBitmap
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -181,6 +185,19 @@ private fun CropDialog(source: Bitmap, onCancel: () -> Unit, onDone: (Int, Int, 
 
 private val accents = listOf(0xFF62B8F0, 0xFFFF5514, 0xFF5FD08A, 0xFFF8D65C, 0xFFB58CFF, 0xFFF5F6FA).map { it.toInt() }
 
+/** The one round profile picture, used in Settings and Crew Up: photo or initial inside a ring of the rider's colour. */
+@Composable
+internal fun RiderAvatar(photo: ImageBitmap?, name: String, accent: Color, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(accent).border(maxOf(2.dp, size * 0.04f), accent, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (photo != null) Image(photo, "Rider photo", Modifier.fillMaxSize().padding(maxOf(2.dp, size * 0.04f)).clip(CircleShape), contentScale = ContentScale.Crop)
+        else Text(name.trim().take(1).uppercase().ifBlank { "R" }, color = LeanTrackColors.ScreenBackground,
+            fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.Black)
+    }
+}
+
 @Composable
 fun RiderProfileEditor() {
     val ctx = LocalContext.current
@@ -202,16 +219,8 @@ fun RiderProfileEditor() {
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(72.dp).clip(CircleShape).background(Color(0xFF2A2A2E))
-                    .border(3.dp, Color(rider.accent), CircleShape)
-                    .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                contentAlignment = Alignment.Center
-            ) {
-                val photo = rider.photo
-                if (photo != null) Image(photo.asImageBitmap(), "Rider photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Text("Add photo", color = LeanTrackColors.UnitLabel, fontSize = 11.sp)
-            }
+            RiderAvatar(rider.photo?.asImageBitmap(), rider.name, Color(rider.accent), 72.dp,
+                Modifier.clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
             Spacer(Modifier.width(16.dp))
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
                 accents.forEach { a ->

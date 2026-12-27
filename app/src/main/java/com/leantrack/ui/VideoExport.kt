@@ -37,7 +37,7 @@ private const val FPS = 30
 internal class VideoJob {
     @Volatile var cancelled = false
 
-    fun start(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, photo: ImageBitmap?, onProgress: (Float) -> Unit, onDone: (Uri?, String) -> Unit) {
+    fun start(ctx: Context, ride: Ride, seconds: Int, density: Float, mode: GaugeMode, gauge: Boolean, photo: ImageBitmap?, onProgress: (Float) -> Unit, onDone: (Uri?, String) -> Unit) {
         val main = Handler(Looper.getMainLooper())
         Thread {
             var uri: Uri? = null
@@ -53,12 +53,12 @@ internal class VideoJob {
                     }
                     uri = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
                     ctx.contentResolver.openFileDescriptor(uri, "rw")!!.use { fd ->
-                        encode(ctx, ride, seconds, density, bySpeed, gauge, photo, MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
+                        encode(ctx, ride, seconds, density, mode, gauge, photo, MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
                     }
                     if (!cancelled) ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 } else {
                     file = File(ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "RideMetric_${ride.summary.id}_${seconds}s.mp4")
-                    encode(ctx, ride, seconds, density, bySpeed, gauge, photo, MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
+                    encode(ctx, ride, seconds, density, mode, gauge, photo, MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)) { p -> main.post { onProgress(p) } }
                 }
                 text = if (cancelled) "Video cancelled" else if (file == null) "Saved to Movies/RideMetric" else "Saved in the app's Movies folder"
                 if (cancelled) { file?.delete(); uri?.let { ctx.contentResolver.delete(it, null, null) }; uri = null }
@@ -73,7 +73,7 @@ internal class VideoJob {
         }.start()
     }
 
-    private fun encode(ctx: Context, ride: Ride, seconds: Int, density: Float, bySpeed: Boolean, gauge: Boolean, photo: ImageBitmap?, muxer: MediaMuxer, onProgress: (Float) -> Unit) {
+    private fun encode(ctx: Context, ride: Ride, seconds: Int, density: Float, mode: GaugeMode, gauge: Boolean, photo: ImageBitmap?, muxer: MediaMuxer, onProgress: (Float) -> Unit) {
         var codec: MediaCodec? = null
         var surface: Surface? = null
         var track = -1
@@ -112,7 +112,7 @@ internal class VideoJob {
 
             val total = ride.points.last().tMs.toFloat().coerceAtLeast(1f)
             val window = total / seconds * 1.2f
-            val marks = highlights(ride)
+            val marks = highlights(ride).filter { mode != GaugeMode.TIME || it.kind == Peak.SPEED }
             val km = FloatArray(ride.points.size)
             for (i in 1..ride.points.lastIndex) {
                 val a = ride.points[i - 1]
@@ -155,7 +155,7 @@ internal class VideoJob {
                     scope.draw(Density(density), LayoutDirection.Ltr, Canvas(canvas), Size(W.toFloat(), H.toFloat())) {
                         drawReplayMap(ctx, ride, t, total, window, marks, photo, animateTiles = false)
                         val now = momentAt(ride, t)
-                        drawHud(now.kmh, now.lean, km[now.index], topKmh, bySpeed, gauge)
+                        drawHud(now.kmh, now.lean, km[now.index], topKmh, t, total, mode, gauge)
                     }
                 } finally {
                     input.unlockCanvasAndPost(canvas)
@@ -200,7 +200,7 @@ internal class VideoJob {
         }
     }
 
-    private fun DrawScope.drawHud(kmh: Float, lean: Float, km: Float, topKmh: Float, bySpeed: Boolean, gauge: Boolean) {
+    private fun DrawScope.drawHud(kmh: Float, lean: Float, km: Float, topKmh: Float, t: Float, total: Float, mode: GaugeMode, gauge: Boolean) {
         drawRect(LeanTrackColors.ScreenBackground.copy(alpha = 0.92f), Offset(0f, 1520f), Size(W.toFloat(), 400f))
         val speed = "${kmh.roundToInt()}" to "KM/H"
         val angle = "${abs(lean).roundToInt()}°" to if (lean < -0.5f) "LEAN L" else if (lean > 0.5f) "LEAN R" else "LEAN"
@@ -208,11 +208,21 @@ internal class VideoJob {
             drawLabel(f.first, Offset(x, 1750f), 96f, LeanTrackColors.CrispWhite)
             drawLabel(f.second, Offset(x, 1810f), 32f, LeanTrackColors.UnitLabel)
         }
-        figure(165f, if (bySpeed) angle else speed)
+        figure(165f, if (mode == GaugeMode.SPEED) angle else speed)
         figure(915f, "%.1f".format(km) to "KM")
-        if (!gauge) figure(W / 2f, if (bySpeed) speed else angle)
-        else if (bySpeed) drawSpeedGauge(Offset(290f, 1540f), Size(500f, 290f), kmh, topKmh)
-        else drawLeanGauge(Offset(290f, 1540f), Size(500f, 290f), lean)
+        val middle = when (mode) {
+            GaugeMode.LEAN -> angle
+            GaugeMode.SPEED -> speed
+            GaugeMode.TIME -> formatClock(t.toLong()) to "TIME"
+        }
+        val corner = Offset(290f, 1540f)
+        val area = Size(500f, 290f)
+        if (!gauge) figure(W / 2f, middle)
+        else when (mode) {
+            GaugeMode.LEAN -> drawLeanGauge(corner, area, lean)
+            GaugeMode.SPEED -> drawSpeedGauge(corner, area, kmh, topKmh)
+            GaugeMode.TIME -> drawTimeGauge(corner, area, t, total)
+        }
         drawLabel("RideMetric", Offset(W / 2f, 1885f), 34f, LeanTrackColors.ApexOrangeRed)
         drawLabel(MapAttribution, Offset(W / 2f, 1505f), 22f, LeanTrackColors.UnitLabel)
     }

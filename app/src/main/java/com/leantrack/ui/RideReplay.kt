@@ -1,5 +1,10 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.Context
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -247,6 +252,22 @@ private fun DrawScope.drawHighlights(ride: Ride, t: Float, total: Float, window:
     }
 }
 
+/** What the gauge shows. */
+internal enum class GaugeMode { LEAN, SPEED, TIME }
+
+/** The same half circle filling as the trip goes by, with the time taken inside. */
+internal fun DrawScope.drawTimeGauge(topLeft: Offset, area: Size, t: Float, total: Float) {
+    val w = area.height * 0.085f
+    val radius = minOf(area.width / 2f, area.height * 0.92f) - w * 1.6f
+    val c = Offset(topLeft.x + area.width / 2f, topLeft.y + area.height * 0.92f)
+    val box = Offset(c.x - radius, c.y - radius)
+    val arc = Size(radius * 2, radius * 2)
+    drawArc(LeanTrackColors.GaugeTrack, 180f, 180f, false, box, arc, style = Stroke(w, cap = StrokeCap.Round))
+    drawArc(LeanTrackColors.ApexOrangeRed, 180f, 180f * (t / total).coerceIn(0f, 1f), false, box, arc, style = Stroke(w, cap = StrokeCap.Round))
+    drawLabel(formatClock(t.toLong()), Offset(c.x, c.y - radius * 0.22f), radius * 0.36f, LeanTrackColors.CrispWhite)
+    drawLabel("TIME", Offset(c.x, c.y), radius * 0.15f, LeanTrackColors.UnitLabel)
+}
+
 /** Half-circle gauge: the arc fills from upright toward the lean, with the angle inside. */
 internal fun DrawScope.drawLeanGauge(topLeft: Offset, area: Size, lean: Float) {
     val w = area.height * 0.085f
@@ -301,13 +322,67 @@ private fun Readout(label: String, value: String, modifier: Modifier, color: Col
     }
 }
 
+private enum class Icon { PLAY, PAUSE, GAUGE, SAVE, SHARE, CLOSE }
+
+private fun DrawScope.drawIcon(icon: Icon, color: Color) {
+    val u = size.minDimension / 24f
+    fun p(x: Float, y: Float) = Offset(x * u, y * u)
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, p(x1, y1), p(x2, y2), 2.2f * u, StrokeCap.Round)
+    when (icon) {
+        Icon.PLAY -> drawPath(Path().apply { moveTo(8 * u, 5 * u); lineTo(19 * u, 12 * u); lineTo(8 * u, 19 * u); close() }, color)
+        Icon.PAUSE -> { line(9f, 6f, 9f, 18f); line(15f, 6f, 15f, 18f) }
+        Icon.GAUGE -> {
+            drawArc(color, 160f, 220f, false, p(3f, 4f), Size(18 * u, 18 * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
+            line(12f, 13f, 16f, 9f)
+        }
+        Icon.SAVE -> { line(12f, 4f, 12f, 15f); line(7f, 10.5f, 12f, 15.5f); line(17f, 10.5f, 12f, 15.5f); line(5f, 20f, 19f, 20f) }
+        Icon.SHARE -> { line(7f, 17f, 17f, 7f); line(9f, 7f, 17f, 7f); line(17f, 7f, 17f, 15f) }
+        Icon.CLOSE -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
+    }
+}
+
 @Composable
-private fun Chip(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (active) LeanTrackColors.ApexOrangeRed else LeanTrackColors.GaugeTrack, label = "chip")
+private fun IconButton(icon: Icon, label: String, active: Boolean, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (active) LeanTrackColors.ApexOrangeRed else LeanTrackColors.GaugeTrack, label = "icon")
     Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(fill).clickable(onClick = onClick),
+        Modifier.size(40.dp).clip(CircleShape).background(fill).clickable(onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
-    ) { Text(label, color = LeanTrackColors.CrispWhite, fontSize = 14.sp, maxLines = 1) }
+    ) { Canvas(Modifier.size(20.dp)) { drawIcon(icon, LeanTrackColors.CrispWhite) } }
+}
+
+@Composable
+private fun ActionButton(icon: Icon, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(50.dp).clip(RoundedCornerShape(16.dp)).background(LeanTrackColors.ApexOrangeRed).clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(Modifier.size(18.dp)) { drawIcon(icon, LeanTrackColors.CrispWhite) }
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = LeanTrackColors.CrispWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ControlLabel(text: String) {
+    Text(text, Modifier.width(58.dp), color = LeanTrackColors.UnitLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+}
+
+/** A single track whose highlight slides to the chosen option. */
+@Composable
+private fun Segments(options: List<String>, selected: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
+    val at by animateFloatAsState(selected.toFloat(), tween(220), label = "segment")
+    BoxWithConstraints(modifier.height(40.dp).clip(CircleShape).background(LeanTrackColors.ScreenBackground)) {
+        val each = maxWidth / options.size
+        Box(Modifier.offset(x = each * at).width(each).fillMaxHeight().padding(3.dp).clip(CircleShape).background(LeanTrackColors.ApexOrangeRed))
+        Row(Modifier.fillMaxSize()) {
+            options.forEachIndexed { i, label ->
+                Box(Modifier.weight(1f).fillMaxHeight().clickable { onSelect(i) }, contentAlignment = Alignment.Center) {
+                    Text(label, color = LeanTrackColors.CrispWhite, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 /** A thin progress line with a round handle; touch or drag anywhere on it. */
@@ -343,7 +418,7 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(true) }
     // How long the whole ride takes to play back, in seconds.
     var length by remember { mutableIntStateOf(30) }
-    var bySpeed by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(GaugeMode.LEAN) }
     var gauge by remember { mutableStateOf(true) }
     val photo = remember { RiderProfile.current.photo?.asImageBitmap() }
     val topKmh = remember { ride.points.maxOf { it.kmh } }
@@ -372,7 +447,9 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
         Text("‹  Replay", Modifier.clickable(onClick = onClose).padding(vertical = 8.dp), color = LeanTrackColors.CrispWhite,
             fontSize = 20.sp, fontWeight = FontWeight.Bold)
         val window = total / length * 1.2f
-        val marks = remember { highlights(ride) }
+        val allMarks = remember { highlights(ride) }
+        // Time mode is for cars too, so it leaves lean out altogether.
+        val marks = if (mode == GaugeMode.TIME) allMarks.filter { it.kind == Peak.SPEED } else allMarks
         val travelled = remember {
             ride.points.zipWithNext { a, b ->
                 val out = FloatArray(1)
@@ -396,41 +473,55 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
             val side = if (now.lean < -0.5f) " L" else if (now.lean > 0.5f) " R" else ""
             val lean = "${abs(now.lean).roundToInt()}°$side"
             val speed = "${now.kmh.roundToInt()}"
-            if (bySpeed) Readout("LEAN", lean, Modifier.weight(1f), leanFade(now.lean))
+            if (mode == GaugeMode.SPEED) Readout("LEAN", lean, Modifier.weight(1f), leanFade(now.lean))
             else Readout("KM/H", speed, Modifier.weight(1f))
             if (gauge) Canvas(Modifier.weight(1.8f).fillMaxHeight()) {
-                if (bySpeed) drawSpeedGauge(Offset.Zero, size, now.kmh, topKmh) else drawLeanGauge(Offset.Zero, size, now.lean)
-            } else if (bySpeed) Readout("KM/H", speed, Modifier.weight(1.8f))
-            else Readout("LEAN", lean, Modifier.weight(1.8f), leanFade(now.lean))
+                when (mode) {
+                    GaugeMode.LEAN -> drawLeanGauge(Offset.Zero, size, now.lean)
+                    GaugeMode.SPEED -> drawSpeedGauge(Offset.Zero, size, now.kmh, topKmh)
+                    GaugeMode.TIME -> drawTimeGauge(Offset.Zero, size, t, total)
+                }
+            } else when (mode) {
+                GaugeMode.LEAN -> Readout("LEAN", lean, Modifier.weight(1.8f), leanFade(now.lean))
+                GaugeMode.SPEED -> Readout("KM/H", speed, Modifier.weight(1.8f))
+                GaugeMode.TIME -> Readout("TIME", formatClock(t.toLong()), Modifier.weight(1.8f))
+            }
             Readout("KM", "%.1f".format(travelled[now.index] / 1000f), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(if (playing) Icon.PAUSE else Icon.PLAY, if (playing) "Pause" else "Play", true) {
+                if (!playing && t >= total) t = 0f
+                playing = !playing
+            }
+            Spacer(Modifier.width(10.dp))
             Text(formatClock(t.toLong()), style = timeStyle)
             Scrubber(t / total, Modifier.weight(1f)) { playing = false; t = it * total }
             Text(formatClock(total.toLong()), style = timeStyle)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(if (playing) "Pause" else "Play", true, Modifier.weight(1.5f)) {
-                if (!playing && t >= total) t = 0f
-                playing = !playing
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LeanTrackColors.GaugeTrack.copy(alpha = 0.55f)).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ControlLabel("LENGTH")
+                Segments(listOf("15 s", "30 s", "60 s"), listOf(15, 30, 60).indexOf(length), Modifier.weight(1f)) { length = listOf(15, 30, 60)[it] }
             }
-            for (s in listOf(15, 30, 60)) Chip("$s s", length == s, Modifier.weight(1f)) { length = s }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ControlLabel("SHOW")
+                Segments(listOf("Lean", "Speed", "Time"), mode.ordinal, Modifier.weight(1f)) { mode = GaugeMode.entries[it] }
+                Spacer(Modifier.width(8.dp))
+                IconButton(Icon.GAUGE, if (gauge) "Hide gauge" else "Show gauge", gauge) { gauge = !gauge }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Lean", !bySpeed, Modifier.weight(1f)) { bySpeed = false }
-            Chip("Speed", bySpeed, Modifier.weight(1f)) { bySpeed = true }
-            Chip(if (gauge) "Gauge on" else "Gauge off", gauge, Modifier.weight(1.3f)) { gauge = !gauge }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(if (progress != null) "Cancel" else "Save $length s video", progress != null, Modifier.weight(2f)) {
-                if (progress != null) job.cancelled = true else {
+            val busy = progress != null
+            ActionButton(if (busy) Icon.CLOSE else Icon.SAVE, if (busy) "Cancel" else "Save $length s video", Modifier.weight(2f)) {
+                if (busy) job.cancelled = true else {
                     playing = false
                     progress = 0f
                     saved = null
                     message = ""
                     job.cancelled = false
                     view.keepScreenOn = true
-                    job.start(ctx.applicationContext, ride, length, density, bySpeed, gauge, photo, { progress = it }) { uri, text ->
+                    job.start(ctx.applicationContext, ride, length, density, mode, gauge, photo, { progress = it }) { uri, text ->
                         progress = null
                         saved = uri
                         message = text
@@ -439,7 +530,7 @@ internal fun RideReplayScreen(ride: Ride, onClose: () -> Unit) {
                 }
             }
             saved?.let { uri ->
-                Chip("Share", true, Modifier.weight(1f)) {
+                ActionButton(Icon.SHARE, "Share", Modifier.weight(1f)) {
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "video/mp4"
                         putExtra(android.content.Intent.EXTRA_STREAM, uri)

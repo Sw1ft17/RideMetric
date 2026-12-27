@@ -1,5 +1,6 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculatePan
@@ -109,6 +110,10 @@ class LiveMapState {
 
     var rideZoomOut by mutableFloatStateOf(0f)
 
+    /** The follow zoom and position actually drawn: both ease towards the GPS instead of jumping to it. */
+    var autoZoom by mutableFloatStateOf(17f)
+    var shown by mutableStateOf<LiveFix?>(null)
+
     /** Road route to the crew pin, as (lat, lon); empty until one is fetched. */
     /** 0 to 1 as a newly dropped pin falls into place. */
     var pinDrop by mutableFloatStateOf(1f)
@@ -133,26 +138,44 @@ class LiveMapState {
     }
 }
 
-/** A round profile picture inside a ring of the rider's colour, kept upright however the map is turned. */
-private fun DrawScope.drawPhotoBlip(at: Offset, photo: ImageBitmap, border: Color, turn: Float) {
-    val r = 13.dp.toPx()
-    drawCircle(LeanTrackColors.ScreenBackground, r + 4.dp.toPx(), at)
-    drawCircle(border, r + 2.5.dp.toPx(), at)
-    val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(at, r)) }
+/**
+ * A rider on the map. Close in it is our round blip; zoomed out ([pin] rising to 1) it grows into a
+ * white photo pin whose tip marks the spot. Kept upright however the map is turned.
+ */
+private fun DrawScope.drawBlip(at: Offset, photo: ImageBitmap?, name: String, colour: Color, pin: Float, turn: Float) {
+    fun mix(a: Float, b: Float) = a + (b - a) * pin
+    val r = mix(13.dp.toPx(), 21.dp.toPx())
+    val ring = r + mix(2.5.dp.toPx(), 3.5.dp.toPx())
+    val tail = 8.dp.toPx() * pin
+    val c = at - Offset(0f, (ring + tail) * pin)
+    val border = lerp(colour, LeanTrackColors.CrispWhite, pin)
     rotate(-turn, pivot = at) {
-        clipPath(circle) {
-            drawImage(
-                photo,
-                dstOffset = IntOffset((at.x - r).toInt(), (at.y - r).toInt()),
-                dstSize = IntSize((r * 2f).toInt() + 1, (r * 2f).toInt() + 1),
-                filterQuality = FilterQuality.Medium
-            )
+        if (pin > 0f) {
+            drawCircle(Color.Black.copy(alpha = 0.3f * pin), ring * 0.5f, at)
+            val point = Path().apply {
+                moveTo(c.x - ring * 0.42f, c.y + ring * 0.85f)
+                lineTo(c.x, c.y + ring + tail)
+                lineTo(c.x + ring * 0.42f, c.y + ring * 0.85f)
+                close()
+            }
+            drawPath(point, border)
+        }
+        drawCircle(LeanTrackColors.ScreenBackground, ring + 1.5.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
+        drawCircle(border, ring, c)
+        if (photo != null) {
+            clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }) {
+                drawImage(photo, dstOffset = IntOffset((c.x - r).toInt(), (c.y - r).toInt()),
+                    dstSize = IntSize((r * 2f).toInt() + 1, (r * 2f).toInt() + 1), filterQuality = FilterQuality.Medium)
+            }
+        } else {
+            drawCircle(colour, r, c)
+            drawLabel(name.trim().take(1).uppercase().ifBlank { "R" }, c + Offset(0f, r * 0.36f), r, LeanTrackColors.ScreenBackground)
         }
     }
 }
 
 /** A greyed blip with the rider's name and age; held at the screen edge when it's out of view. */
-private fun DrawScope.drawLostRider(l: LostRider, at: Offset, mapSize: Size, turn: Float, pivot: Offset) {
+private fun DrawScope.drawLostRider(l: LostRider, at: Offset, mapSize: Size, turn: Float, pivot: Offset, pinned: Float) {
     // Work in real screen coordinates to clamp, then turn back into the rotated map's coordinates.
     val screen = pivot + rotateOffset(at - pivot, turn)
     val margin = 40.dp.toPx()
@@ -162,13 +185,12 @@ private fun DrawScope.drawLostRider(l: LostRider, at: Offset, mapSize: Size, tur
     )
     val shown = pivot + rotateOffset((if (screen.x in 0f..mapSize.width && screen.y in 0f..mapSize.height) screen else held) - pivot, -turn)
     val photo = CrewLooks.byRider[l.rider.riderId]?.photo
-    val grey = LeanTrackColors.MutedSteel
-    if (photo != null) {
-        drawPhotoBlip(shown, photo, grey, turn)
-        drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.55f), 13.dp.toPx(), shown)
-    } else {
-        drawCircle(LeanTrackColors.ScreenBackground, 10.dp.toPx(), shown)
-        drawCircle(grey, 7.dp.toPx(), shown)
+    // Held at the screen edge it isn't marking a spot, so it stays round.
+    val pin = if (screen.x in 0f..mapSize.width && screen.y in 0f..mapSize.height) pinned else 0f
+    drawBlip(shown, photo, l.rider.name, LeanTrackColors.MutedSteel, pin, turn)
+    rotate(-turn, pivot = shown) {
+        drawCircle(LeanTrackColors.ScreenBackground.copy(alpha = 0.5f), 13.dp.toPx() + 8.dp.toPx() * pin,
+            shown - Offset(0f, 33.dp.toPx() * pin))
     }
     val age = if (l.minutes < 1) "just now" else "${l.minutes} min ago"
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -195,8 +217,8 @@ internal fun DrawScope.drawLiveMap(
 ) {
     drawRect(LeanTrackColors.ScreenBackground, size = mapSize)
     val f = fix ?: return
-    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0 - state.rideZoomOut
-    val center = state.free ?: f
+    val here = state.shown ?: f
+    val center = state.free ?: here
     val a = Offset(mapSize.width / 2f, mapSize.height * 0.40f) + state.pan
     val rot = normalizeHeadingDeg(state.rotationDeg)
     val isRotated = abs(rot) >= 0.5f
@@ -206,9 +228,13 @@ internal fun DrawScope.drawLiveMap(
         val reach = kotlin.math.hypot(maxOf(abs(a.x), abs(mapSize.width - a.x)), maxOf(abs(a.y), abs(mapSize.height - a.y)))
         (reach - minOf(a.x, mapSize.width - a.x, a.y, mapSize.height - a.y)).coerceAtLeast(0f)
     } else 0f
+    val zoom = state.manualZoom ?: (state.autoZoom - state.rideZoomOut).toDouble()
+    // 0 at riding zoom, 1 once zoomed out far enough for photo pins.
+    val pinned = ((13.8 - zoom) / 1.2).coerceIn(0.0, 1.0).toFloat()
+    val turned = if (isRotated) rot else 0f
     val proj = FollowProjection(
         center.lat, center.lon,
-        state.manualZoom ?: autoZoom,
+        zoom,
         mapSize.width + pad * 2f,
         mapSize.height + pad * 2f,
         a.x + pad,
@@ -231,28 +257,26 @@ internal fun DrawScope.drawLiveMap(
         val pin = crewPin(crewRiders)
         if (pin != null) drawPinRoute(state.route, f, pin, state.pinDrop) { la, lo -> screenAt(la, lo) }
 
-        val me = screenAt(f.lat, f.lon)
+        val me = screenAt(here.lat, here.lon)
         val r = 9.dp.toPx()
-        drawCircle(Color(RiderProfile.current.accent).copy(alpha = 0.22f), r * 2.4f, me)
+        val mine = Color(RiderProfile.current.accent)
         val myPhoto = RiderProfile.current.photo?.asImageBitmap()
-        f.bearing?.let { bearing ->
+        drawCircle(mine.copy(alpha = 0.22f * (1f - pinned)), r * 2.4f, me)
+        here.bearing?.let { bearing ->
             rotate(bearing, pivot = me) {
                 val arrow = Path().apply {
-                    moveTo(me.x, me.y - r * 2.6f)
-                    lineTo(me.x + r * 0.9f, me.y - r * 1.3f)
-                    lineTo(me.x - r * 0.9f, me.y - r * 1.3f)
+                    moveTo(me.x, me.y - r * 3.1f)
+                    lineTo(me.x + r * 0.8f, me.y - r * 2.05f)
+                    lineTo(me.x - r * 0.8f, me.y - r * 2.05f)
                     close()
                 }
-                // A photo blip is bigger, so push the arrow out past it.
-                translate(top = if (myPhoto != null) -6.dp.toPx() else 0f) {
-                    drawPath(arrow, Color(RiderProfile.current.accent))
-                }
+                drawPath(arrow, mine.copy(alpha = 1f - pinned))
             }
         }
 
         // Connected Crew Up riders (excluding self, which is drawn as the primary cyan dot).
         val crewR = 7.dp.toPx()
-        for (l in lost) drawLostRider(l, screenAt(l.rider.lat!!, l.rider.lon!!), mapSize, if (isRotated) rot else 0f, a)
+        for (l in lost) drawLostRider(l, screenAt(l.rider.lat!!, l.rider.lon!!), mapSize, turned, a, pinned)
         val lostIds = lost.mapTo(HashSet()) { it.rider.riderId }
         for (rider in crewRiders) {
             if (rider.isSelf || rider.riderId in lostIds) continue
@@ -270,43 +294,25 @@ internal fun DrawScope.drawLiveMap(
                 val dy = pt.y - cy
                 val scale = minOf((mapSize.width * 0.44f) / abs(dx).coerceAtLeast(1f), (mapSize.height * 0.44f) / abs(dy).coerceAtLeast(1f))
                 val edge = Offset(cx + dx * scale, cy + dy * scale)
-                if (photo != null) {
-                    drawPhotoBlip(edge, photo, col, if (isRotated) rot else 0f)
-                    continue
-                }
-                drawCircle(LeanTrackColors.ScreenBackground, crewR + 3.dp.toPx(), edge)
-                drawCircle(col, crewR + 1.dp.toPx(), edge)
-                val initials = rider.name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 10.dp.toPx(); textAlign = android.graphics.Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-                drawContext.canvas.nativeCanvas.drawText(initials.ifBlank { "R" }, edge.x, edge.y + 3.dp.toPx(), paint)
+                drawBlip(edge, photo, rider.name, col, 0f, turned)
                 continue
             }
-            drawCircle(col.copy(alpha = 0.25f), crewR * 2.1f, pt)
+            drawCircle(col.copy(alpha = 0.25f * (1f - pinned)), crewR * 2.6f, pt)
             rider.bearing?.let { b ->
                 rotate(b, pivot = pt) {
                     val arrow = Path().apply {
-                        moveTo(pt.x, pt.y - crewR * 2.2f)
-                        lineTo(pt.x + crewR * 0.78f, pt.y - crewR * 1.15f)
-                        lineTo(pt.x - crewR * 0.78f, pt.y - crewR * 1.15f)
+                        moveTo(pt.x, pt.y - crewR * 3.7f)
+                        lineTo(pt.x + crewR * 0.8f, pt.y - crewR * 2.65f)
+                        lineTo(pt.x - crewR * 0.8f, pt.y - crewR * 2.65f)
                         close()
                     }
-                    translate(top = if (photo != null) -8.dp.toPx() else 0f) { drawPath(arrow, col) }
+                    drawPath(arrow, col.copy(alpha = 1f - pinned))
                 }
             }
-            if (photo != null) {
-                drawPhotoBlip(pt, photo, col, if (isRotated) rot else 0f)
-            } else {
-                drawCircle(LeanTrackColors.ScreenBackground, crewR + 2.5.dp.toPx(), pt)
-                drawCircle(col, crewR, pt)
-            }
+            drawBlip(pt, photo, rider.name, col, pinned, turned)
         }
 
-        if (myPhoto != null) {
-            drawPhotoBlip(me, myPhoto, Color(RiderProfile.current.accent), if (isRotated) rot else 0f)
-        } else {
-            drawCircle(LeanTrackColors.ScreenBackground, r + 3.dp.toPx(), me)
-            drawCircle(Color(RiderProfile.current.accent), r, me)
-        }
+        drawBlip(me, myPhoto, RiderProfile.current.name, mine, pinned, turned)
     }
 }
 
@@ -389,17 +395,40 @@ internal fun LiveMap(
     lost: List<LostRider> = emptyList()
 ) {
     val ctx = LocalContext.current
-    val autoZoom = 17.0 - ((speedKmh ?: 0) - 20).coerceIn(0, 60) / 30.0 - state.rideZoomOut
     // Starts above 10 km/h and ends below 6, so stop-and-go traffic doesn't make the map pump.
     var moving by remember { mutableStateOf(false) }
     LaunchedEffect(speedKmh) {
-        val v = speedKmh ?: 0
+        val v = speedKmh ?: return@LaunchedEffect
         if (v > 10) moving = true else if (v < 6) moving = false
     }
     val zoomOut by animateFloatAsState(if (moving && RideRecorder.recording) 1.3f else 0f, tween(1200), label = "rideZoom")
     SideEffect { state.rideZoomOut = zoomOut }
-    val autoNow by rememberUpdatedState(autoZoom)
-    val fixNow by rememberUpdatedState(fix)
+    // Only a real change of pace moves the zoom, so GPS speed noise can't pump the map.
+    var zoomKmh by remember { mutableStateOf(speedKmh ?: 0) }
+    LaunchedEffect(speedKmh) {
+        val v = speedKmh ?: return@LaunchedEffect
+        if (abs(v - zoomKmh) >= 8) zoomKmh = v
+    }
+    val speedZoom by animateFloatAsState(17f - (zoomKmh - 20).coerceIn(0, 60) / 30f, tween(2500), label = "speedZoom")
+    SideEffect { state.autoZoom = speedZoom }
+    // Glide between GPS fixes. 30 steps a second is smooth without redrawing on every screen refresh.
+    LaunchedEffect(fix) {
+        val to = fix ?: return@LaunchedEffect
+        val from = state.shown
+        if (from == null || abs(to.lat - from.lat) + abs(to.lon - from.lon) > 0.005) {
+            state.shown = to
+            return@LaunchedEffect
+        }
+        var drawn = 0f
+        animate(0f, 1f, animationSpec = tween(900, easing = LinearEasing)) { v, _ ->
+            if (v - drawn >= 0.036f || v == 1f) {
+                drawn = v
+                state.shown = LiveFix(from.lat + (to.lat - from.lat) * v, from.lon + (to.lon - from.lon) * v, to.bearing)
+            }
+        }
+    }
+    val autoNow by rememberUpdatedState((state.autoZoom - state.rideZoomOut).toDouble())
+    val fixNow by rememberUpdatedState(state.shown ?: fix)
     val crewNow by rememberUpdatedState(crewRiders)
     PinRouteUpdater(fix, crewRiders, state)
 
