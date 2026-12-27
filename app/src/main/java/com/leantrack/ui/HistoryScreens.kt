@@ -1,5 +1,8 @@
 package com.leantrack.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.Crossfade
 import com.leantrack.Options
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -67,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -216,19 +220,28 @@ private fun Legend(mode: HeatMode, modifier: Modifier = Modifier) {
         LeanTrackColors.HeatOrange to "121–150",
         LeanTrackColors.HeatRed to "151+"
     )
+    // Each new legend sweeps in from the left, one colour after the next.
+    val sweep = remember(mode) { Animatable(if (Options.reducedMotion) 1f else 0f) }
+    LaunchedEffect(sweep) { sweep.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
     // One continuous bar in equal steps, each range written under its colour.
     Row(
         modifier.glass(RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (mode == HeatMode.LEAN) "LEAN" else "KM/H", Modifier.width(38.dp), color = LeanTrackColors.UnitLabel,
-            fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Crossfade(mode, Modifier.width(38.dp), label = "legendUnit") { m ->
+            Text(if (m == HeatMode.LEAN) "LEAN" else "KM/H", color = LeanTrackColors.UnitLabel,
+                fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
         items.forEachIndexed { i, (c, label) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 val left = if (i == 0) 3.dp else 0.dp
                 val right = if (i == items.lastIndex) 3.dp else 0.dp
-                Box(Modifier.fillMaxWidth().height(5.dp).background(c, RoundedCornerShape(left, right, right, left)))
-                Text(label, Modifier.padding(top = 3.dp), color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
+                // How far this step is through its own slice of the sweep.
+                fun step() = (sweep.value * 2f - i.toFloat() / items.size).coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth().height(5.dp)
+                    .graphicsLayer { scaleX = step(); transformOrigin = TransformOrigin(0f, 0.5f) }
+                    .background(c, RoundedCornerShape(left, right, right, left)))
+                Text(label, Modifier.padding(top = 3.dp).graphicsLayer { alpha = step(); translationY = (1f - step()) * 6.dp.toPx() }, color = LeanTrackColors.CrispWhite, fontSize = 10.sp, maxLines = 1)
             }
         }
     }
@@ -848,8 +861,8 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
         },
         label = "rideShare"
     ) { page ->
-        CompositionLocalProvider(LocalScreenScope provides this) {
-        Box(motionBlur()) {
+        CompositionLocalProvider(LocalScreenScope provides this, LocalMoving provides movingState()) {
+        Box(motionBlur(incomingOnly = true)) {
         if (page == 2 && ride != null) {
             Box(Modifier.morph("replay", 24.dp).fillMaxSize()) { RideReplayScreen(ride) { showReplay = false } }
         } else if (page == 1 && ride != null) {

@@ -1,5 +1,7 @@
 package com.leantrack
 
+import com.leantrack.ui.LocalMoving
+import com.leantrack.ui.movingState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import com.leantrack.ui.motionBlur
@@ -213,9 +215,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                             Screen.Logs -> "logs"
                             is Screen.Detail -> "ride:${s.id}"
                         }
-                        CompositionLocalProvider(LocalSharedScope provides shared, LocalScreenScope provides this) {
+                        CompositionLocalProvider(LocalSharedScope provides shared, LocalScreenScope provides this, LocalMoving provides movingState()) {
                         saved.SaveableStateProvider(s.toString()) {
-                        Box((if (key == null) Modifier else Modifier.morph(key, 24.dp)).then(motionBlur()).fillMaxSize()) {
+                        Box((if (key == null) Modifier else Modifier.morph(key, 24.dp)).then(motionBlur(incomingOnly = true)).fillMaxSize()) {
                         CompositionLocalProvider(LocalGlassEnabled provides (glassUiEnabled && !Options.batterySaver)) {
                             when (s) {
                                 Screen.Dashboard -> Dashboard()
@@ -435,10 +437,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         val crewState by CrewManager.state.collectAsState()
         var mapSize by remember { mutableStateOf(Size.Zero) }
         var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
+        val moving = LocalMoving.current
         val backdrop: DrawScope.(Size) -> Unit = { sz ->
             // Blurring a second copy of the map in every panel is costly, so pause it while the map is busy.
             TileCache.version.intValue
-            if (mapState.touching || TileCache.loading) drawRect(LeanTrackColors.ScreenBackground, size = sz)
+            if (mapState.touching || TileCache.loading || moving()) drawRect(LeanTrackColors.ScreenBackground, size = sz)
             else drawLiveMap(ctx, sz, fix, kmh, mapState, crewState.riders, crewState.lost)
         }
 

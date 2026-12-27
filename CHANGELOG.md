@@ -7,6 +7,7 @@
 - Directions line fades instead of snapping; the pin chip and recenter button animate.
 - Motion blur on transitions (Android 12+).
 - The Lean/Speed and Transparent/Photo highlight slides to the chosen option.
+- Much lighter transition blur; the ride legend sweeps in when you switch.
 - Settings > Appearance > Reduced motions: simple fades only.
 
 ## 0.0.3 (versionCode 14)

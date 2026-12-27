@@ -41,13 +41,20 @@ fun Modifier.edgeFade(): Modifier {
     val blurred = List(LEVELS.size * 2) { rememberGraphicsLayer() }
     val faded = List(LEVELS.size * 2) { rememberGraphicsLayer() }
     val reach = with(density) { 36.dp.toPx() }
+    val moving = LocalMoving.current
     return drawWithContent {
-        content.record { this@drawWithContent.drawContent() }
-        drawLayer(content)
+        // Six blur passes are too much to repeat mid-transition; the plain fade stands in.
+        val soften = blur && !moving()
+        if (soften) {
+            content.record { this@drawWithContent.drawContent() }
+            drawLayer(content)
+        } else {
+            drawContent()
+        }
         for (edge in 0..1) {
             val atTop = edge == 0
             val band = (if (atTop) top else bottom) + reach
-            if (blur) LEVELS.forEachIndexed { level, (radius, share) ->
+            if (soften) LEVELS.forEachIndexed { level, (radius, share) ->
                 val height = (band * share).toInt()
                 if (height <= 0) return@forEachIndexed
                 val from = if (atTop) 0f else size.height - height
