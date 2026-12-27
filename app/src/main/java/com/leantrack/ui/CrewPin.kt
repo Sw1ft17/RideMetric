@@ -100,7 +100,7 @@ private suspend fun fetchRoute(aLat: Double, aLon: Double, bLat: Double, bLon: D
                 .openConnection() as HttpURLConnection
             c.connectTimeout = 8000
             c.readTimeout = 8000
-            c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack)")
+            c.setRequestProperty("User-Agent", "RideMetric/0.0.4 (com.leantrack)")
             val body = c.inputStream.bufferedReader().use { it.readText() }
             val routes = JSONObject(body).getJSONArray("routes")
             val all = List(routes.length()) { routes.getJSONObject(it) }

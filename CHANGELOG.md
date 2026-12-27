@@ -1,6 +1,11 @@
 # RideMetric Changelog
 
-## Unreleased
+## 0.0.4 (versionCode 15)
+- Arrow above the bottom deck expands and collapses it.
+- Gas stations are off by default and fade out sooner.
+- Crew host can turn pin dropping off for all members.
+- The sea has its own colour; fixed square blocks on the map.
+- Optional 60 fps ride replay export.
 - Buttons and ride cards grow into the screens they open, and shrink back.
 - Bottom deck morphs into a slim bar while you pan or zoom the map (or swipe it down).
 - Gas stations fade and shrink as you approach the zoom limit.

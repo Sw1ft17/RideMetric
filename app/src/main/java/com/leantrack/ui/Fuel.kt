@@ -42,7 +42,7 @@ internal object Fuel {
             .openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 25_000
-        c.setRequestProperty("User-Agent", "RideMetric/0.0.3 (com.leantrack)")
+        c.setRequestProperty("User-Agent", "RideMetric/0.0.4 (com.leantrack)")
         val list = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("elements")
         return (0 until list.length()).mapNotNull { i ->
             val e = list.getJSONObject(i)
