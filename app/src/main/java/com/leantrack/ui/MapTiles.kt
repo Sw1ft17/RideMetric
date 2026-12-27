@@ -90,10 +90,9 @@ private fun streetsOnly(src: android.graphics.Bitmap): android.graphics.Bitmap {
     val h = src.height
     val px = IntArray(w * h)
     src.getPixels(px, 0, w, 0, 0, w, h)
-    // Paint over them with this tile's own land colour: its most common very dark one.
-    val dark = HashMap<Int, Int>()
-    for (c in px) if (((c shr 16) and 255) < 24 && (c and 255) < 28) dark[c] = (dark[c] ?: 0) + 1
-    val land = dark.maxByOrNull { it.value }?.key ?: 0xFF0F0F12.toInt()
+    // Paint over them with one fixed land colour (CARTO's own), so neighbouring tiles always match.
+    // Picking it per tile gave all-sea and built-up tiles their own shade, which showed as blocks.
+    val land = 0xFF0E0E0E.toInt()
     for (i in px.indices) {
         val c = px[i]
         val r = (c shr 16) and 255
