@@ -81,6 +81,29 @@ private fun recolor(src: android.graphics.Bitmap): android.graphics.Bitmap {
     return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
 }
 
+/**
+ * Takes rivers and streams out of a CARTO dark tile, leaving the streets. Their lines are a steel
+ * blue (green well between red and blue), while roads are a violet grey (green close to red).
+ */
+private fun streetsOnly(src: android.graphics.Bitmap): android.graphics.Bitmap {
+    val w = src.width
+    val h = src.height
+    val px = IntArray(w * h)
+    src.getPixels(px, 0, w, 0, 0, w, h)
+    // Paint over them with this tile's own land colour: its most common very dark one.
+    val dark = HashMap<Int, Int>()
+    for (c in px) if (((c shr 16) and 255) < 24 && (c and 255) < 28) dark[c] = (dark[c] ?: 0) + 1
+    val land = dark.maxByOrNull { it.value }?.key ?: 0xFF0F0F12.toInt()
+    for (i in px.indices) {
+        val c = px[i]
+        val r = (c shr 16) and 255
+        val blue = (c and 255) - r
+        val green = ((c shr 8) and 255) - r
+        if (blue >= 7 && green * 100 > blue * 39) px[i] = land
+    }
+    return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+}
+
 /** Credit line the tile providers require on the map. */
 internal val MapAttribution: String
     get() {
@@ -244,7 +267,7 @@ internal object TileCache {
                     file.delete()
                 } else {
                     if (saved) savedKeys.add(key) else savedKeys.remove(key)
-                    memory.put(key, (if (saved) recolor(bmp) else bmp).asImageBitmap())
+                    memory.put(key, (if (saved) recolor(bmp) else if (useCarto) streetsOnly(bmp) else bmp).asImageBitmap())
                     arrivals[key] = SystemClock.elapsedRealtime()
                     main.post { failures.intValue = 0; version.intValue++ }
                 }
