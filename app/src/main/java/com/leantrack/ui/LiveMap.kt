@@ -2,6 +2,7 @@ package com.leantrack.ui
 
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculatePan
 import com.leantrack.ride.RideRecorder
@@ -571,11 +572,21 @@ internal fun LiveMap(
                                 state.rotationDeg = next
                             }
 
-                            // Dragged away: the spot the pinch landed on stays put. Finger movement is
-                            // ignored, so the map can't slide. Following: everything turns about the rider.
-                            if (state.free != null) {
-                                val q = pinchAt - Offset(size.width / 2f, size.height * 0.40f)
-                                state.pan = q + rotateOffset((state.pan - q) * 2.0.pow(new - old).toFloat(), turn)
+                            val base = Offset(size.width / 2f, size.height * 0.40f)
+                            val scale = 2.0.pow(new - old).toFloat()
+                            if (rawRot != null) {
+                                // Twisting: the map turns about the midpoint of the fingers and stays
+                                // under them. This lets go of the rider until recentred.
+                                if (state.free == null) state.free = f
+                                val was = event.calculateCentroid(useCurrent = false)
+                                val now = event.calculateCentroid(useCurrent = true)
+                                if (was != Offset.Unspecified && now != Offset.Unspecified) {
+                                    state.pan = now - base + rotateOffset((base + state.pan - was) * scale, turn)
+                                }
+                            } else if (state.free != null) {
+                                // Pinch only: the spot it landed on stays put, so the map can't slide.
+                                val q = pinchAt - base
+                                state.pan = q + (state.pan - q) * scale
                             }
                             state.manualZoom = new
                         } else if (!pinched) {
