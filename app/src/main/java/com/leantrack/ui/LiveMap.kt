@@ -264,8 +264,9 @@ internal fun DrawScope.drawLiveMap(
         (reach - minOf(a.x, mapSize.width - a.x, a.y, mapSize.height - a.y)).coerceAtLeast(0f)
     } else 0f
     val zoom = state.manualZoom ?: (state.autoZoom - state.rideZoomOut).toDouble()
-    // 0 at riding zoom, 1 once zoomed out far enough for photo pins.
-    val pinned = ((13.8 - zoom) / 1.2).coerceIn(0.0, 1.0).toFloat()
+    // Photo pins once pinched out. The limit stays under the follow zoom, so riding fast never triggers them.
+    val pinFrom = minOf(15.6, (state.autoZoom - state.rideZoomOut) - 0.3)
+    val pinned = ((pinFrom - zoom) / 0.8).coerceIn(0.0, 1.0).toFloat()
     val turned = if (isRotated) rot else 0f
     val proj = FollowProjection(
         center.lat, center.lon,

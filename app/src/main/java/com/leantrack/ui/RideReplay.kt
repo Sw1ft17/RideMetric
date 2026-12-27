@@ -175,16 +175,15 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     val colour = speedFade(now.kmh)
     drawLine(colour, from, me, width, StrokeCap.Round)
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
-    // The farther out the camera, the bigger the blip, so it stays easy to spot on long trips.
-    // 1x at street zoom (15.5 and closer), growing smoothly to 1.6x at 10.5 and farther.
-    val grow = 1f + 0.6f * ((15.5 - proj.zoom) / 5.0).coerceIn(0.0, 1.0).toFloat()
+    // The farther out the camera, the bigger the blip: from street zoom (15.5) up to full size at 13.5 and beyond.
+    val far = ((15.5 - proj.zoom) / 2.0).coerceIn(0.0, 1.0).toFloat()
+    val radius = (11f + 5f * far).dp.toPx()
     if (photo == null) {
-        drawCircle(colour.copy(alpha = 0.25f), 11.dp.toPx() * grow, me)
-        drawCircle(colour, 6.dp.toPx() * grow, me)
+        drawCircle(colour.copy(alpha = 0.25f), radius * 1.3f, me)
+        drawCircle(colour, radius * 0.7f, me)
     } else {
-        val radius = 9.dp.toPx() * grow
         drawCircle(colour.copy(alpha = 0.25f), radius * 1.6f, me)
-        drawCircle(colour, radius + 2.dp.toPx(), me)
+        drawCircle(colour, radius + 2.5.dp.toPx(), me)
         clipPath(Path().apply { addOval(Rect(me, radius)) }) {
             drawImage(photo, dstOffset = IntOffset((me.x - radius).roundToInt(), (me.y - radius).roundToInt()),
                 dstSize = IntSize((radius * 2).roundToInt(), (radius * 2).roundToInt()))
