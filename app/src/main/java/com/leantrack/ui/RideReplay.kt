@@ -159,6 +159,13 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     drawHighlights(ride, t, total, window, marks, ::at)
 }
 
+/** Picks the colour for [v], blending [soft] units either side of each band edge. */
+private fun bands(v: Float, edges: List<Float>, colours: List<Color>, soft: Float): Color {
+    var c = colours.first()
+    for ((i, edge) in edges.withIndex()) c = lerp(c, colours[i + 1], ((v - edge + soft) / (soft * 2)).coerceIn(0f, 1f))
+    return c
+}
+
 /** The speed and lean bands, fading into each other around each threshold. */
 private fun speedFade(kmh: Float) = bands(kmh, listOf(60f, 90f, 120f, 150f), listOf(LeanTrackColors.TelemetryCyan,
     LeanTrackColors.HeatGreen, LeanTrackColors.SignalAmber, LeanTrackColors.HeatOrange, LeanTrackColors.HeatRed), 8f)
