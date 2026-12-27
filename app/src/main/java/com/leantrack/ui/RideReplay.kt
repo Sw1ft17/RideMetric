@@ -27,6 +27,7 @@ import kotlin.math.pow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -174,13 +175,14 @@ internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: 
     val colour = speedFade(now.kmh)
     drawLine(colour, from, me, width, StrokeCap.Round)
     drawEndBadges(at(0), at(pts.lastIndex), 13.dp.toPx())
+    // Small enough to sit on the trail without hiding it.
     if (photo == null) {
-        drawCircle(colour.copy(alpha = 0.25f), 22.dp.toPx(), me)
-        drawCircle(colour, 10.dp.toPx(), me)
+        drawCircle(colour.copy(alpha = 0.25f), 11.dp.toPx(), me)
+        drawCircle(colour, 6.dp.toPx(), me)
     } else {
-        val radius = 18.dp.toPx()
-        drawCircle(colour.copy(alpha = 0.25f), radius * 1.65f, me)
-        drawCircle(colour, radius + 3.5.dp.toPx(), me)
+        val radius = 9.dp.toPx()
+        drawCircle(colour.copy(alpha = 0.25f), radius * 1.6f, me)
+        drawCircle(colour, radius + 2.dp.toPx(), me)
         clipPath(Path().apply { addOval(Rect(me, radius)) }) {
             drawImage(photo, dstOffset = IntOffset((me.x - radius).roundToInt(), (me.y - radius).roundToInt()),
                 dstSize = IntSize((radius * 2).roundToInt(), (radius * 2).roundToInt()))
@@ -345,7 +347,7 @@ private fun DrawScope.drawIcon(icon: Icon, color: Color) {
 private fun IconButton(icon: Icon, label: String, active: Boolean, onClick: () -> Unit) {
     val fill by animateColorAsState(if (active) LeanTrackColors.ApexOrangeRed else LeanTrackColors.GaugeTrack, label = "icon")
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(fill).clickable(onClickLabel = label, onClick = onClick)
+        Modifier.size(40.dp).clip(CircleShape).background(fill).clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) { Canvas(Modifier.size(20.dp)) { drawIcon(icon, LeanTrackColors.CrispWhite) } }
@@ -354,7 +356,8 @@ private fun IconButton(icon: Icon, label: String, active: Boolean, onClick: () -
 @Composable
 private fun ActionButton(icon: Icon, label: String, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(50.dp).clip(RoundedCornerShape(16.dp)).background(LeanTrackColors.ApexOrangeRed).clickable(onClick = onClick),
+        modifier.height(50.dp).clip(RoundedCornerShape(16.dp)).background(LeanTrackColors.ApexOrangeRed)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
     ) {
         Canvas(Modifier.size(18.dp)) { drawIcon(icon, LeanTrackColors.CrispWhite) }
@@ -377,7 +380,8 @@ private fun Segments(options: List<String>, selected: Int, modifier: Modifier, o
         Box(Modifier.offset(x = each * at).width(each).fillMaxHeight().padding(3.dp).clip(CircleShape).background(LeanTrackColors.ApexOrangeRed))
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, label ->
-                Box(Modifier.weight(1f).fillMaxHeight().clickable { onSelect(i) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center) {
                     Text(label, color = LeanTrackColors.CrispWhite, fontSize = 13.sp, maxLines = 1)
                 }
             }

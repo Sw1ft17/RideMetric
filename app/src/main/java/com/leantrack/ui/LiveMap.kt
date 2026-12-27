@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -126,17 +127,51 @@ class LiveMapState {
     val following: Boolean get() = free == null && manualZoom == null
     val isRotated: Boolean get() = abs(normalizeHeadingDeg(rotationDeg)) >= 1.5f
 
+    /** A button press waiting to be animated by the map; a drag or pinch cancels it. */
+    internal var homing by mutableStateOf<Homing?>(null)
+
     fun recenter() {
-        manualZoom = null
-        free = null
-        pan = Offset.Zero
-        rotationDeg = 0f
+        homing = Homing.FOLLOW
     }
 
     fun resetNorth() {
+        if (homing == null) homing = Homing.NORTH
+    }
+
+    /** Eases back to North-up and, for [Homing.FOLLOW], glides and zooms back to the rider. */
+    internal suspend fun goHome(kind: Homing) {
+        val fromRot = normalizeHeadingDeg(rotationDeg)
+        val fromZoom = manualZoom
+        val fromFree = free
+        val fromPan = pan
+        animate(0f, 1f, animationSpec = tween(if (kind == Homing.FOLLOW) 750 else 450, easing = FastOutSlowInEasing)) { v, _ ->
+            rotationDeg = fromRot * (1f - v)
+            if (kind == Homing.FOLLOW) {
+                val target = shown
+                val followZoom = (autoZoom - rideZoomOut).toDouble()
+                val z0 = fromZoom ?: followZoom
+                val z = z0 + (followZoom - z0) * v
+                manualZoom = z
+                pan = fromPan * (1f - v)
+                if (fromFree != null && target != null) {
+                    // The gap closes evenly on screen: it must shrink faster as the map grows.
+                    val left = (1.0 - v) * minOf(1.0, 2.0.pow(z0 - z))
+                    free = LiveFix(target.lat + (fromFree.lat - target.lat) * left,
+                        target.lon + (fromFree.lon - target.lon) * left, fromFree.bearing)
+                }
+            }
+        }
+        if (kind == Homing.FOLLOW) {
+            manualZoom = null
+            free = null
+            pan = Offset.Zero
+        }
         rotationDeg = 0f
+        homing = null
     }
 }
+
+internal enum class Homing { NORTH, FOLLOW }
 
 /**
  * A rider on the map. Close in it is our round blip; zoomed out ([pin] rising to 1) it grows into a
@@ -431,6 +466,7 @@ internal fun LiveMap(
     val fixNow by rememberUpdatedState(state.shown ?: fix)
     val crewNow by rememberUpdatedState(crewRiders)
     PinRouteUpdater(fix, crewRiders, state)
+    LaunchedEffect(state.homing) { state.homing?.let { state.goHome(it) } }
 
     // Every phone replays the drop when a newer pin arrives.
     val pinAt = crewPin(crewRiders)?.pinAtMs
@@ -511,6 +547,7 @@ internal fun LiveMap(
                             }
                             pinched = true
                             state.touching = true
+                            state.homing = null
                             val fingers = event.changes.filter { it.pressed }
                             val ids = fingers.mapTo(HashSet()) { it.id }
                             if (ids != pinchIds) {
@@ -551,6 +588,7 @@ internal fun LiveMap(
                             }
                             if (dragging) {
                                 state.touching = true
+                                state.homing = null
                                 if (state.free == null) state.free = f
                                 state.pan += move
                             }
