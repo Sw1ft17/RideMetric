@@ -307,7 +307,7 @@ internal fun DrawScope.drawLiveMap(
         val pin = crewPin(crewRiders)
         if (pin != null) drawPinRoute(state.route, f, pin) { la, lo -> screenAt(la, lo) }
 
-        // Gas stations show until the view is much wider than 30 km either side.
+        // Gas stations show until the view reaches more than 10 km either side.
         if (Options.gasStations && fuelVisible(f.lat, zoom, mapSize.width)) Fuel.stations.forEach { s ->
             val p = screenAt(s.lat, s.lon)
             rotate(-turned, pivot = p) { drawPump(p, s.id == Fuel.selected?.id) }
@@ -608,7 +608,7 @@ internal fun LiveMap(
 }
 
 private fun fuelVisible(lat: Double, zoom: Double, width: Float): Boolean =
-    40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2 <= 35_000.0
+    40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2 <= 10_000.0
 
 private fun DrawScope.drawPump(at: Offset, selected: Boolean) {
     val ink = if (selected) LeanTrackColors.ScreenBackground else LeanTrackColors.CrispWhite

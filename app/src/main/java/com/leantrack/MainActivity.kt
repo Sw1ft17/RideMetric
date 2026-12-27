@@ -575,8 +575,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         }
                     }
 
-                    MapCards(fix, crewState.riders, crewState.hostId, crewLive)
-
                     // ---- Secondary map controls row: compass + recenter (only when needed) ----
                     Row(
                         Modifier
@@ -617,6 +615,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     }
 
                     Spacer(Modifier.weight(1f))
+
+                    // Floats just above the deck, clear of the compass and recentre buttons.
+                    MapCards(fix, crewState.riders, crewState.hostId, crewLive, backdrop, mapSize)
 
                     // ---- Unified Bottom Telemetry Deck (Lean + Speed + Live G-G + Controls) ----
                     GlassPanel(
