@@ -260,6 +260,41 @@ internal object TileCache {
         return null
     }
 
+    /**
+     * Saves [tiles] to disk, several at a time, and returns the keys that couldn't be fetched.
+     * Gives up once nothing has arrived for 10 seconds, so a dead connection can't stall the caller.
+     */
+    fun prefetch(ctx: Context, tiles: Collection<Tile>, cancelled: () -> Boolean, onProgress: (Float) -> Unit): Set<String> {
+        val dir = File(ctx.applicationContext.cacheDir, if (useCarto) "tiles-carto-dark" else "tiles-osm")
+        val need = tiles.associateBy { "${it.z}/${it.x}/${it.y}" }.filterKeys { !File(dir, "$it.png").exists() }
+        if (need.isEmpty()) return emptySet()
+        val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        failed.addAll(need.keys)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val lastArrival = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime())
+        val workers = Executors.newFixedThreadPool(8)
+        for ((key, tile) in need) workers.execute {
+            try {
+                download(tile, File(dir, "$key.png"))
+                failed.remove(key)
+                lastArrival.set(SystemClock.elapsedRealtime())
+            } catch (e: Exception) {
+                android.util.Log.w("RideMetric", "tile $key failed: $e")
+            } finally {
+                done.incrementAndGet()
+            }
+        }
+        workers.shutdown()
+        while (!workers.awaitTermination(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            onProgress(done.get().toFloat() / need.size)
+            if (cancelled() || SystemClock.elapsedRealtime() - lastArrival.get() > 10_000L) {
+                workers.shutdownNow()
+                break
+            }
+        }
+        return HashSet(failed)
+    }
+
     fun download(t: Tile, file: File, url: String = tileUrl(t)) {
         file.parentFile?.mkdirs()
         val c = URL(url).openConnection() as HttpURLConnection
@@ -364,6 +399,9 @@ internal class FollowProjection(
 
     fun at(lat: Double, lon: Double) =
         Offset(((worldX(lon) - cx) * scale + ax).toFloat(), ((worldY(lat) - cy) * scale + ay).toFloat())
+
+    /** Same as [at], for a point already converted with [worldX] and [worldY]. */
+    fun atWorld(x: Double, y: Double) = Offset(((x - cx) * scale + ax).toFloat(), ((y - cy) * scale + ay).toFloat())
 
     /** Inverse of [at]: the latitude and longitude under a screen point. */
     fun latLonAt(p: Offset): Pair<Double, Double> {

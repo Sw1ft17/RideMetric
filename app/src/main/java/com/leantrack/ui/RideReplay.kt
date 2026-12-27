@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
@@ -85,16 +86,33 @@ internal fun highlights(ride: Ride): List<Highlight> {
     }
 }
 
+/** The route's map coordinates and bounds, worked out once per ride rather than on every frame. */
+private class RouteGeometry(val ride: Ride) {
+    val x = DoubleArray(ride.points.size) { worldX(ride.points[it].lon) }
+    val y = DoubleArray(ride.points.size) { worldY(ride.points[it].lat) }
+    val west = x.min()
+    val east = x.max()
+    val top = y.min()
+    val bottom = y.max()
+    val midLat = (ride.points.minOf { it.lat } + ride.points.maxOf { it.lat }) / 2
+    val midLon = (ride.points.minOf { it.lon } + ride.points.maxOf { it.lon }) / 2
+}
+
+@Volatile private var lastGeometry: RouteGeometry? = null
+
+private fun geometry(ride: Ride) = lastGeometry?.takeIf { it.ride === ride } ?: RouteGeometry(ride).also { lastGeometry = it }
+
 /**
  * Chase camera: starts on the whole route, dives to the rider, pulls back out at the end.
  * It depends only on [t], so scrubbing and video export give the same picture.
  */
 internal fun replayCamera(ride: Ride, t: Float, total: Float, window: Float, width: Float, height: Float): FollowProjection {
     val pts = ride.points
-    val west = pts.minOf { worldX(it.lon) }
-    val east = pts.maxOf { worldX(it.lon) }
-    val top = pts.minOf { worldY(it.lat) }
-    val bottom = pts.maxOf { worldY(it.lat) }
+    val geo = geometry(ride)
+    val west = geo.west
+    val east = geo.east
+    val top = geo.top
+    val bottom = geo.bottom
     val fit = log2(minOf(width * 0.75 / ((east - west).coerceAtLeast(1e-7) * 384), height * 0.6 / ((bottom - top).coerceAtLeast(1e-7) * 384))).coerceIn(3.0, 16.0)
     // One zoom level for the whole ride, so speed changes never pump the camera.
     val close = maxOf(fit, minOf(fit + 3.0, 15.5))
@@ -118,28 +136,35 @@ internal fun replayCamera(ride: Ride, t: Float, total: Float, window: Float, wid
     // so the rider slides steadily to the centre instead of swinging off screen and back.
     val end = 2.0.pow(fit - close)
     val away = if (close - fit < 0.01) 1.0 - dive else (2.0.pow(fit - zoom) - end) / (1.0 - end)
-    val midLat = (pts.minOf { it.lat } + pts.maxOf { it.lat }) / 2
-    val midLon = (pts.minOf { it.lon } + pts.maxOf { it.lon }) / 2
+    val midLat = geo.midLat
+    val midLon = geo.midLon
     return FollowProjection(lat + (midLat - lat) * away, lon + (midLon - lon) * away, zoom, width, height, width / 2f, height * 0.45f)
 }
 
 internal fun DrawScope.drawReplayMap(ctx: Context, ride: Ride, t: Float, total: Float, window: Float, marks: List<Highlight>, photo: ImageBitmap?, animateTiles: Boolean = true) {
     val pts = ride.points
     val proj = replayCamera(ride, t, total, window, size.width, size.height)
-    fun at(i: Int) = proj.at(pts[i].lat, pts[i].lon)
+    val geo = geometry(ride)
+    fun at(i: Int) = proj.atWorld(geo.x[i], geo.y[i])
 
     drawRect(LeanTrackColors.ScreenBackground)
     drawTiles(ctx, proj.tiles(), animateTiles)
     val now = momentAt(ride, t)
     val width = 5.dp.toPx()
-    for (i in now.index + 1..pts.lastIndex) drawLine(LeanTrackColors.MutedSteel.copy(alpha = 0.35f), at(i - 1), at(i), width * 0.6f, StrokeCap.Round)
+    // The road ahead and the trail behind are each drawn as a few paths, not one call per sample.
+    val ahead = buildRoutePaths(pts.size - now.index, { at(now.index + it) }) { LeanTrackColors.MutedSteel }
+    val thin = Stroke(width * 0.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    for ((_, path) in ahead) drawPath(path, LeanTrackColors.MutedSteel.copy(alpha = 0.35f), style = thin)
     val from = at(now.index)
     val me = from + (at(minOf(now.index + 1, pts.lastIndex)) - from) * now.f
-    for (i in 1..now.index) {
-        val c = speedFade(pts[i].kmh)
-        if (i > now.index - 25) drawLine(c.copy(alpha = 0.012f * (i - now.index + 25)), at(i - 1), at(i), width * 3f, StrokeCap.Round)
-        drawLine(c, at(i - 1), at(i), width, StrokeCap.Round)
+    for (i in maxOf(1, now.index - 24)..now.index) {
+        val glow = speedFade(pts[i].kmh).copy(alpha = 0.012f * (i - now.index + 25))
+        drawLine(glow, at(i - 1), at(i), width * 3f, StrokeCap.Round)
     }
+    // Colours step every 3 km/h, too fine to see, so neighbouring samples share a path.
+    val trail = buildRoutePaths(now.index + 1, ::at) { speedFade((pts[it].kmh / 3f).roundToInt() * 3f) }
+    val solid = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    for ((c, path) in trail) drawPath(path, c, style = solid)
     // The trail, dot and photo border all follow speed.
     val colour = speedFade(now.kmh)
     drawLine(colour, from, me, width, StrokeCap.Round)

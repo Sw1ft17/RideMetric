@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.leantrack.AppLog
 import com.leantrack.ride.Ride
 import com.leantrack.ui.theme.LeanTrackColors
 import java.io.File
@@ -124,10 +125,31 @@ internal class VideoJob {
             val scope = CanvasDrawScope()
             val missing = HashSet<String>()
             val frames = seconds * FPS
+            fun timeOf(n: Int) = total * minOf(n, frames - 1) / (frames - 1)
+            fun tilesAt(n: Int) = replayCamera(ride, timeOf(n), total, window, W.toFloat(), H.toFloat()).tiles()
+
+            // Fetch every tile the video will show before drawing, so frames don't queue behind the network.
+            val began = SystemClock.elapsedRealtime()
+            val all = HashMap<String, Tile>()
+            for (n in 0 until frames) for (tile in tilesAt(n)) {
+                all["${tile.z}/${tile.x}/${tile.y}"] = tile
+                if (tile.z >= 2) all["${tile.z - 2}/${tile.x shr 2}/${tile.y shr 2}"] = Tile(tile.z - 2, tile.x shr 2, tile.y shr 2, Offset.Zero, 0f)
+            }
+            val failed = TileCache.prefetch(ctx, all.values, { cancelled }) { onProgress(it * 0.15f) }
+            // With saved areas, a tile that failed online may still load from them.
+            if (!useStadia) missing.addAll(failed)
+            AppLog.i("Video", "${seconds}s export: ${ride.points.size} points, ${all.size} tiles, ${failed.size} failed, tiles took ${SystemClock.elapsedRealtime() - began} ms")
+
+            var waitMs = 0L
+            var drawMs = 0L
+            var encodeMs = 0L
             for (n in 0 until frames) {
                 if (cancelled) return
-                val t = total * n / (frames - 1)
-                waitForTiles(ctx, replayCamera(ride, t, total, window, W.toFloat(), H.toFloat()).tiles(), missing)
+                val t = timeOf(n)
+                val start = SystemClock.elapsedRealtime()
+                // Tiles a few frames ahead are read from disk while this one is drawn.
+                waitForTiles(ctx, tilesAt(n), tilesAt(n + 10), missing)
+                val ready = SystemClock.elapsedRealtime()
                 val canvas = input.lockHardwareCanvas()
                 try {
                     scope.draw(Density(density), LayoutDirection.Ltr, Canvas(canvas), Size(W.toFloat(), H.toFloat())) {
@@ -138,11 +160,17 @@ internal class VideoJob {
                 } finally {
                     input.unlockCanvasAndPost(canvas)
                 }
+                val drawn = SystemClock.elapsedRealtime()
                 drain(false)
-                if (n % 10 == 0) onProgress(n.toFloat() / frames)
+                waitMs += ready - start
+                drawMs += drawn - ready
+                encodeMs += SystemClock.elapsedRealtime() - drawn
+                if (n % 10 == 0) onProgress(0.15f + 0.85f * n / frames)
+                if (n % 150 == 149) AppLog.i("Video", "frame ${n + 1}/$frames: tiles $waitMs ms, draw $drawMs ms, encode $encodeMs ms")
             }
             enc.signalEndOfInputStream()
             drain(true)
+            AppLog.i("Video", "${seconds}s export done in ${SystemClock.elapsedRealtime() - began} ms: tiles $waitMs ms, draw $drawMs ms, encode $encodeMs ms")
         } finally {
             try { codec?.stop() } catch (e: Exception) { }
             codec?.release()
@@ -152,18 +180,23 @@ internal class VideoJob {
     }
 
     /** Holds a frame until its map tiles are in. A tile that never comes is only waited for once. */
-    private fun waitForTiles(ctx: Context, tiles: List<Tile>, missing: MutableSet<String>) {
+    private fun waitForTiles(ctx: Context, tiles: List<Tile>, ahead: List<Tile>, missing: MutableSet<String>) {
+        fun key(t: Tile) = "${t.z}/${t.x}/${t.y}"
+        val wanted = (tiles + ahead).mapTo(HashSet()) { key(it) }
+        fun absent(t: Tile) = TileCache.peek(t.z, t.x, t.y) == null && key(t) !in missing
+        TileCache.wanted = wanted
+        ahead.filter(::absent).forEach { TileCache.get(ctx, it) }
         val began = SystemClock.elapsedRealtime()
         while (!cancelled) {
-            val need = tiles.filter { TileCache.peek(it.z, it.x, it.y) == null && "${it.z}/${it.x}/${it.y}" !in missing }
+            val need = tiles.filter(::absent)
             if (need.isEmpty()) return
-            if (SystemClock.elapsedRealtime() - began > 4000L) {
-                need.forEach { missing.add("${it.z}/${it.x}/${it.y}") }
+            if (SystemClock.elapsedRealtime() - began > 1500L) {
+                need.forEach { missing.add(key(it)) }
                 return
             }
-            TileCache.wanted = tiles.mapTo(HashSet()) { "${it.z}/${it.x}/${it.y}" }
+            TileCache.wanted = wanted
             need.forEach { TileCache.get(ctx, it) }
-            SystemClock.sleep(40)
+            SystemClock.sleep(4)
         }
     }
 

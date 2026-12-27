@@ -569,7 +569,7 @@ private fun MapCredit() {
 }
 
 /** Joins the route into one path per run of colour, skipping points closer than 2 px to the last one. */
-private fun buildRoutePaths(count: Int, at: (Int) -> Offset, colorAt: (Int) -> Color): List<Pair<Color, Path>> {
+internal fun buildRoutePaths(count: Int, at: (Int) -> Offset, colorAt: (Int) -> Color): List<Pair<Color, Path>> {
     val runs = ArrayList<Pair<Color, Path>>()
     if (count < 2) return runs
     var last = at(0)
