@@ -1,5 +1,9 @@
 package com.leantrack.ui
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.core.animateDpAsState
 import com.leantrack.Options
 import com.leantrack.crew.CrewLooks
 import android.content.Intent
@@ -231,6 +235,12 @@ fun CrewScreen(onBack: () -> Unit) {
                     .putExtra(Intent.EXTRA_TEXT, "Join my RideMetric crew with code ${ui.roomCode}")
                 ctx.startActivity(Intent.createChooser(send, "Share crew code"))
             }
+            if (ui.riders.any { it.isSelf && it.riderId == ui.hostId }) {
+                RowLine()
+                SwitchRow("Crew can drop pins", "Let members pin spots on the map", CrewManager.EVERYONE !in ui.blocked) {
+                    CrewManager.setPinAllowed(CrewManager.EVERYONE, it)
+                }
+            }
         }
         Text("Read it out or send it. Anyone who joins appears live on the map.", Modifier.padding(horizontal = 12.dp), color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
         if (ui.status == CrewConnectionStatus.RECONNECTING) Text(ui.statusMessage, Modifier.padding(horizontal = 12.dp), color = messageColor, fontSize = 13.sp)
@@ -255,7 +265,7 @@ fun CrewScreen(onBack: () -> Unit) {
                 items(riding, key = { it.riderId }) { rider ->
                     Box(Modifier.animateItem()) { CrewRiderRow(rider, rider.riderId == ui.hostId,
                         allowed = rider.riderId !in ui.blocked,
-                        manage = !rider.isSelf && ui.riders.any { it.isSelf && it.riderId == ui.hostId }) }
+                        manage = !rider.isSelf && CrewManager.EVERYONE !in ui.blocked && ui.riders.any { it.isSelf && it.riderId == ui.hostId }) }
                 }
                 if (ui.lost.isNotEmpty()) item(key = "lost-label") {
                     Box(Modifier.animateItem()) { SectionLabel("Last seen") }
@@ -394,6 +404,21 @@ private fun SectionLabel(text: String) =
 @Composable
 private fun RowLine() =
     Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChecked).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = LeanTrackColors.CrispWhite, fontSize = 17.sp)
+            Text(subtitle, color = LeanTrackColors.UnitLabel, fontSize = 13.sp)
+        }
+        val x by animateDpAsState(if (checked) 22.dp else 2.dp, label = "thumb")
+        val track by animateColorAsState(if (checked) LeanTrackColors.ApexOrangeRed else Color(0xFF3A3A3F), label = "track")
+        Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(track), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.offset(x = x).size(28.dp).clip(CircleShape).background(Color.White))
+        }
+    }
+}
 
 @Composable
 private fun ActionRow(title: String, subtitle: String? = null, color: Color = LeanTrackColors.CrispWhite, onClick: () -> Unit) {

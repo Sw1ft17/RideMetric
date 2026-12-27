@@ -120,7 +120,12 @@ object CrewManager {
     private fun hostId(): String? = (members.values.filter { it.host }.ifEmpty { members.values.toList() })
         .minWithOrNull(compareBy<CrewPresenceState> { it.joinedAtMs }.thenBy { it.riderId })?.riderId
 
-    val canPin: Boolean get() = riderId !in blocked
+    /** An entry in [blocked] meaning the host has turned pins off for the whole crew, late joiners too. */
+    const val EVERYONE = "*"
+
+    private fun barred(id: String, host: String?) = id in blocked || (EVERYONE in blocked && id != host)
+
+    val canPin: Boolean get() = !barred(riderId, hostId())
 
     fun setPinAllowed(id: String, allowed: Boolean) {
         if (hostId() != riderId) return
@@ -467,7 +472,7 @@ object CrewManager {
                             if (packet.riderId != riderId && packet.riderId == hostId()) {
                                 blocked = packet.blocked?.toSet() ?: emptySet()
                                 cleared.clear(); packet.cleared?.let { cleared.putAll(it) }
-                                if (pinAtMs != 0L && (riderId in blocked || cleared[riderId] == pinAtMs)) clearPin()
+                                if (pinAtMs != 0L && (!canPin || cleared[riderId] == pinAtMs)) clearPin()
                             }
                             synchronized(riderMap) {
                                 riderMap[packet.riderId] = CrewRider(
@@ -863,7 +868,7 @@ object CrewManager {
         val lost = LastKnown.update(list)
         val host = hostId()
         val seen = list.map { r ->
-            if (r.pinLat != null && (r.riderId in blocked || cleared[r.riderId] == r.pinAtMs || "${r.riderId}:${r.pinAtMs}" in hidden))
+            if (r.pinLat != null && (barred(r.riderId, host) || cleared[r.riderId] == r.pinAtMs || "${r.riderId}:${r.pinAtMs}" in hidden))
                 r.copy(pinLat = null, pinLon = null, pinAtMs = 0L) else r
         }
         _state.update { it.copy(riders = seen, lost = lost, hostId = host, blocked = blocked) }

@@ -82,10 +82,10 @@ private fun recolor(src: android.graphics.Bitmap): android.graphics.Bitmap {
 }
 
 /**
- * Takes rivers and streams out of a CARTO dark tile, leaving the streets. Their lines are a steel
+ * Takes rivers and streams out of a CARTO dark tile and tints the sea, leaving the streets. Their lines are a steel
  * blue (green well between red and blue), while roads are a violet grey (green close to red).
  */
-private fun streetsOnly(src: android.graphics.Bitmap): android.graphics.Bitmap {
+private fun streetsOnly(src: android.graphics.Bitmap, zoom: Int): android.graphics.Bitmap {
     val w = src.width
     val h = src.height
     val px = IntArray(w * h)
@@ -93,14 +93,49 @@ private fun streetsOnly(src: android.graphics.Bitmap): android.graphics.Bitmap {
     // Paint over them with one fixed land colour (CARTO's own), so neighbouring tiles always match.
     // Picking it per tile gave all-sea and built-up tiles their own shade, which showed as blocks.
     val land = 0xFF0E0E0E.toInt()
-    for (i in px.indices) {
+    val water = BooleanArray(px.size) { i ->
         val c = px[i]
         val r = (c shr 16) and 255
         val blue = (c and 255) - r
         val green = ((c shr 8) and 255) - r
-        if (blue >= 7 && green * 100 > blue * 39) px[i] = land
+        blue >= 7 && green * 100 > blue * 39
     }
+    // Only water wider than about 100 m counts as sea, so rivers and streams stay hidden.
+    val metres = 40_075_016.0 / (w.toDouble() * (1 shl zoom))
+    val sea = wideAreas(water, w, h, (50.0 / metres).toInt().coerceIn(3, 48))
+    // Before the cool grade; shows on screen as a deep navy.
+    val seaColour = 0xFF121F2C.toInt()
+    for (i in px.indices) if (water[i]) px[i] = if (sea[i]) seaColour else land
     return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+}
+
+/**
+ * The parts of [mask] broad enough to hold a square of [radius] each way. Pixels past the tile edge
+ * are ignored, so a coast that carries on into the next tile is not mistaken for a narrow channel.
+ */
+private fun wideAreas(mask: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
+    /** For each pixel: how many set pixels are in the square around it, and that square's area. */
+    fun scan(m: BooleanArray, keep: (Int, Int) -> Boolean): BooleanArray {
+        val sum = IntArray((w + 1) * (h + 1))
+        for (y in 0 until h) {
+            var row = 0
+            for (x in 0 until w) {
+                if (m[y * w + x]) row++
+                sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row
+            }
+        }
+        return BooleanArray(w * h) { i ->
+            val x0 = max(i % w - radius, 0)
+            val x1 = min(i % w + radius + 1, w)
+            val y0 = max(i / w - radius, 0)
+            val y1 = min(i / w + radius + 1, h)
+            val count = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0]
+            keep(count, (x1 - x0) * (y1 - y0))
+        }
+    }
+    // Shrink (allowing a few stray pixels, such as labels), then grow back.
+    val core = scan(mask) { count, area -> count * 100 >= area * 98 }
+    return scan(core) { count, _ -> count > 0 }
 }
 
 /** Credit line the tile providers require on the map. */
@@ -266,7 +301,7 @@ internal object TileCache {
                     file.delete()
                 } else {
                     if (saved) savedKeys.add(key) else savedKeys.remove(key)
-                    memory.put(key, (if (saved) recolor(bmp) else if (useCarto) streetsOnly(bmp) else bmp).asImageBitmap())
+                    memory.put(key, (if (saved) recolor(bmp) else if (useCarto) streetsOnly(bmp, t.z) else bmp).asImageBitmap())
                     arrivals[key] = SystemClock.elapsedRealtime()
                     main.post { failures.intValue = 0; version.intValue++ }
                 }

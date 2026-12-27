@@ -28,7 +28,7 @@ object Options {
     private var prefs: SharedPreferences? = null
     var batterySaver by mutableStateOf(false)
         private set
-    var gasStations by mutableStateOf(true)
+    var gasStations by mutableStateOf(false)
         private set
     var reducedMotion by mutableStateOf(false)
         private set
@@ -56,7 +56,7 @@ object Options {
         val p = ctx.applicationContext.getSharedPreferences("leantrack_settings", Context.MODE_PRIVATE)
         prefs = p
         batterySaver = p.getBoolean("battery_saver", false)
-        gasStations = p.getBoolean("gas_stations", true)
+        gasStations = p.getBoolean("gas_stations", false)
         arriveMeters = p.getInt("arrive_m", 50)
         reducedMotion = p.getBoolean("reduced_motion", false)
         muted = Cue.entries.filter { !p.getBoolean("voice_${it.name}", true) }.map { it.name }.toSet()

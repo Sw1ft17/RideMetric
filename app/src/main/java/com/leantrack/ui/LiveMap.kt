@@ -318,7 +318,7 @@ internal fun DrawScope.drawLiveMap(
             if (state.routeAlpha > 0f) drawPinRoute(state.route, f, to, state.routeAlpha) { la, lo -> screenAt(la, lo) }
         }
 
-        // Gas stations show until the view reaches more than 10 km either side.
+        // Gas stations fade out as the view widens, so they never bunch up.
         val fuel = state.fuelShow * fuelAlpha(f.lat, zoom, mapSize.width)
         if (fuel > 0f) Fuel.stations.forEach { s ->
             val p = screenAt(s.lat, s.lon)
@@ -624,10 +624,10 @@ internal fun LiveMap(
     }
 }
 
-/** Solid while the view reaches 6 km either side, gone at 10 km, easing between so a pinch fades them. */
+/** Solid while the view reaches 1.5 km either side, gone at 5 km, easing between so a pinch fades them. */
 private fun fuelAlpha(lat: Double, zoom: Double, width: Float): Float {
     val reach = 40_075_016.0 * cos(Math.toRadians(lat)) / (384.0 * 2.0.pow(zoom)) * width / 2
-    val t = ((10_000.0 - reach) / 4_000.0).coerceIn(0.0, 1.0).toFloat()
+    val t = ((5_000.0 - reach) / 3_500.0).coerceIn(0.0, 1.0).toFloat()
     return t * t * (3f - 2f * t)
 }
 
