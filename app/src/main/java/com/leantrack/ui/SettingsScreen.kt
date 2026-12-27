@@ -95,6 +95,10 @@ fun SettingsScreen(
         }
         Section("MAP & HISTORY") {
             SettingRow(Glyph.HEAT, "Heat map", "Color recorded routes by lean or speed", heatMap, onHeatMap)
+            Line()
+            SettingRow(Glyph.EXPORT, "High frame rate video", "Export ride replays at 60 fps instead of 30, takes longer", Options.highFpsVideo) {
+                Options.saveHighFpsVideo(it)
+            }
             if (useStadia) {
                 Line()
                 var offline by remember { mutableStateOf(false) }

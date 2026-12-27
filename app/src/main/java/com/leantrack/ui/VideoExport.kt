@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.leantrack.AppLog
+import com.leantrack.Options
 import com.leantrack.ride.Ride
 import com.leantrack.ui.theme.LeanTrackColors
 import java.io.File
@@ -31,7 +32,6 @@ import kotlin.math.roundToInt
 
 private const val W = 1080
 private const val H = 1920
-private const val FPS = 30
 
 /** Renders the replay frame by frame into a vertical MP4 with Android's own encoder. */
 internal class VideoJob {
@@ -78,12 +78,14 @@ internal class VideoJob {
         var surface: Surface? = null
         var track = -1
         var written = 0L
+        // Read once, so flipping the setting mid-export cannot change the timing.
+        val fps = if (Options.highFpsVideo) 60 else 30
         val info = MediaCodec.BufferInfo()
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+                setInteger(MediaFormat.KEY_BIT_RATE, if (fps == 60) 18_000_000 else 12_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
             val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also { codec = it }
@@ -101,7 +103,7 @@ internal class VideoJob {
                     } else if (i >= 0) {
                         if (info.size > 0 && track >= 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             // Stamp frames evenly, however long each took to draw.
-                            info.presentationTimeUs = written++ * 1_000_000L / FPS
+                            info.presentationTimeUs = written++ * 1_000_000L / fps
                             muxer.writeSampleData(track, enc.getOutputBuffer(i)!!, info)
                         }
                         enc.releaseOutputBuffer(i, false)
@@ -124,7 +126,7 @@ internal class VideoJob {
             val topKmh = ride.points.maxOf { it.kmh }
             val scope = CanvasDrawScope()
             val missing = HashSet<String>()
-            val frames = seconds * FPS
+            val frames = seconds * fps
             fun timeOf(n: Int) = total * minOf(n, frames - 1) / (frames - 1)
             fun tilesAt(n: Int) = replayCamera(ride, timeOf(n), total, window, W.toFloat(), H.toFloat()).tiles()
 
@@ -148,7 +150,7 @@ internal class VideoJob {
                 val t = timeOf(n)
                 val start = SystemClock.elapsedRealtime()
                 // Tiles a few frames ahead are read from disk while this one is drawn.
-                waitForTiles(ctx, tilesAt(n), tilesAt(n + 10), missing)
+                waitForTiles(ctx, tilesAt(n), tilesAt(n + fps / 3), missing)
                 val ready = SystemClock.elapsedRealtime()
                 val canvas = input.lockHardwareCanvas()
                 try {

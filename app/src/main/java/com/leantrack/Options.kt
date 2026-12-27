@@ -30,6 +30,8 @@ object Options {
         private set
     var gasStations by mutableStateOf(false)
         private set
+    var highFpsVideo by mutableStateOf(false)
+        private set
     var reducedMotion by mutableStateOf(false)
         private set
     var arriveMeters by mutableIntStateOf(50)
@@ -38,6 +40,11 @@ object Options {
     fun saveGasStations(on: Boolean) {
         gasStations = on
         prefs?.edit()?.putBoolean("gas_stations", on)?.apply()
+    }
+
+    fun saveHighFpsVideo(on: Boolean) {
+        highFpsVideo = on
+        prefs?.edit()?.putBoolean("high_fps_video", on)?.apply()
     }
 
     fun saveReducedMotion(on: Boolean) {
@@ -58,6 +65,7 @@ object Options {
         batterySaver = p.getBoolean("battery_saver", false)
         gasStations = p.getBoolean("gas_stations", false)
         arriveMeters = p.getInt("arrive_m", 50)
+        highFpsVideo = p.getBoolean("high_fps_video", false)
         reducedMotion = p.getBoolean("reduced_motion", false)
         muted = Cue.entries.filter { !p.getBoolean("voice_${it.name}", true) }.map { it.name }.toSet()
     }
