@@ -1,5 +1,9 @@
 package com.leantrack.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import com.leantrack.ui.theme.LeanTrackColors
 import androidx.compose.ui.graphics.toArgb
 import android.content.ContentValues
@@ -324,6 +328,28 @@ private fun drawGradientRoute(
 }
 
 private const val BADGE_R = 30f
+
+/** The story's start and finish badges on a Compose canvas, side by side when a loop would stack them. */
+internal fun DrawScope.drawEndBadges(start: Offset, end: Offset, radius: Float) {
+    var a = start
+    var b = end
+    if ((b - a).getDistance() < radius * 2.2f) {
+        val mid = (a + b) / 2f
+        a = mid - Offset(radius * 1.15f, 0f)
+        b = mid + Offset(radius * 1.15f, 0f)
+    }
+    val k = radius / BADGE_R
+    drawIntoCanvas { canvas ->
+        val c = canvas.nativeCanvas
+        for ((at, finish) in listOf(a to false, b to true)) {
+            c.save()
+            c.translate(at.x, at.y)
+            c.scale(k, k)
+            drawBlip(c, 0f, 0f, finish)
+            c.restore()
+        }
+    }
+}
 
 /** Dark badge with a rim, matching the peak markers on the ride map: play = start, checkered flag = finish. */
 private fun drawBlip(c: Canvas, x: Float, y: Float, finish: Boolean) {

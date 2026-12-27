@@ -130,31 +130,32 @@ private fun PbTag() {
     Text(
         "PB",
         color = LeanTrackColors.CarbonBlack,
-        fontSize = 11.sp,
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
         fontWeight = FontWeight.Black,
         modifier = Modifier
-            .background(LeanTrackColors.ApexOrangeRed, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(LeanTrackColors.ApexOrangeRed, RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
     )
 }
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier = Modifier, pb: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            label,
+            color = LeanTrackColors.StatLabel,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label,
-                color = LeanTrackColors.StatLabel,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp
-            )
+            Text(value, color = LeanTrackColors.StatValue, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (pb) {
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(4.dp))
                 PbTag()
             }
         }
-        Text(value, color = LeanTrackColors.StatValue, fontSize = 19.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -658,14 +659,6 @@ private fun RouteView(
                     }
                     drawLine(color, proj.at(i) - off, proj.at(i + 1) - off, strokeWidth = stroke, cap = StrokeCap.Round)
                 }
-                val pin = 7.dp.toPx()
-                val first = proj.at(0) - off
-                val last = proj.at(points.size - 1) - off
-                drawCircle(LeanTrackColors.ScreenBackground, pin + 3.dp.toPx(), first)
-                drawCircle(LeanTrackColors.TelemetryCyan, pin, first)
-                drawCircle(LeanTrackColors.ScreenBackground, pin + 3.dp.toPx(), last)
-                drawCircle(LeanTrackColors.CrispWhite, pin, last)
-                drawCircle(LeanTrackColors.ScreenBackground, pin / 2.2f, last)
             }
         }
         if (selectedTelemetryIndex in points.indices) {
@@ -676,6 +669,7 @@ private fun RouteView(
         }
         // Peak telemetry badges are drawn upright in screen space so they never turn upside down.
         if (points.size >= 2) {
+            drawEndBadges(screenPos(proj.at(0)), screenPos(proj.at(points.lastIndex)), 13.dp.toPx())
             for (m in markers) {
                 val isSelected = m === selected
                 val badgeRadius = (if (isSelected) 17.dp else 13.5.dp).toPx()
@@ -750,13 +744,13 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
     var elevationOpen by remember(id) { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
-    BackHandler { if (showShareOverlay) showShareOverlay = false else onBack() }
+    BackHandler { if (showReplay) showReplay = false else if (showShareOverlay) showShareOverlay = false else onBack() }
 
     AnimatedContent(
-        targetState = showShareOverlay && ride != null,
+        targetState = if (ride == null) 0 else if (showReplay) 2 else if (showShareOverlay) 1 else 0,
         modifier = Modifier.fillMaxSize().background(LeanTrackColors.ScreenBackground),
         transitionSpec = {
-            if (targetState) {
+            if (targetState != 0) {
                 (fadeIn(tween(280)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
                     fadeOut(tween(180))
             } else {
@@ -765,8 +759,10 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
             }
         },
         label = "rideShare"
-    ) { sharing ->
-        if (sharing && ride != null) {
+    ) { page ->
+        if (page == 2 && ride != null) {
+            RideReplayScreen(ride) { showReplay = false }
+        } else if (page == 1 && ride != null) {
             ShareOverlayScreen(ride = ride, onClose = { showShareOverlay = false })
         } else {
     Column(
@@ -948,7 +944,6 @@ fun RideDetailScreen(id: Long, onBack: () -> Unit, onDeleted: () -> Unit, heatMa
                 if (ride.points.size > 1) LeanSecondaryButton(onClick = { showReplay = true }, modifier = Modifier.weight(1f)) {
                     Text("REPLAY", fontSize = 12.sp)
                 }
-                if (showReplay) RideReplayDialog(ride) { showReplay = false }
                 LeanSecondaryButton(onClick = {
                     val csv = buildString {
                         appendLine("time_ms,latitude,longitude,speed_kmh,lean_deg,longitudinal_g,altitude_m")
