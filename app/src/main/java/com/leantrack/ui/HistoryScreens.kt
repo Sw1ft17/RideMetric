@@ -357,7 +357,7 @@ private fun markerInfo(m: Marker, points: List<RidePoint>): String {
 }
 
 /** Fixed speed-intensity bands; independent of the fastest point in this particular ride. */
-private fun speedColor(kmh: Float, top: Float): Color = when {
+internal fun speedColor(kmh: Float, top: Float): Color = when {
     kmh <= 60f -> LeanTrackColors.TelemetryCyan
     kmh <= 90f -> LeanTrackColors.HeatGreen
     kmh <= 120f -> LeanTrackColors.SignalAmber

@@ -279,7 +279,7 @@ internal object TileCache {
     }
 }
 
-internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
+internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>, animate: Boolean = true) {
     if (TileCache.version.intValue < 0) return
     val keys = HashSet<String>()
     for (t in tiles) {
@@ -306,7 +306,7 @@ internal fun DrawScope.drawTiles(ctx: Context, tiles: List<Tile>) {
         val dst = IntOffset(t.at.x.roundToInt(), t.at.y.roundToInt())
         val s = ceil(t.size).toInt() + 1
         val img = TileCache.get(ctx, t)
-        val fade = if (img != null) TileCache.fade("${t.z}/${t.x}/${t.y}") else 0f
+        val fade = if (img == null) 0f else if (animate) TileCache.fade("${t.z}/${t.x}/${t.y}") else 1f
         if (img != null && fade >= 1f) {
             drawImage(img, dstOffset = dst, dstSize = IntSize(s, s), colorFilter = toneFor("${t.z}/${t.x}/${t.y}"))
             continue
