@@ -1,5 +1,9 @@
 package com.leantrack
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.core.Animatable
 import com.leantrack.ui.LocalMoving
 import com.leantrack.ui.movingState
 import androidx.compose.animation.expandVertically
@@ -682,6 +686,20 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                     var compact by remember { mutableStateOf(!mapState.following) }
                     LaunchedEffect(mapState.following) { compact = !mapState.following }
                     val corner by animateDpAsState(if (compact) 34.dp else 26.dp, if (Options.reducedMotion) snap() else tween(320), label = "deckCorner")
+                    // Sits above the deck to show it has a minimal and a detailed mode.
+                    GlassPanel(
+                        modifier = Modifier.padding(bottom = 6.dp).size(width = 56.dp, height = 30.dp)
+                            .graphicsLayer { alpha = enter; translationY = if (Options.reducedMotion) 0f else (1f - enter) * 110.dp.toPx() },
+                        shape = CircleShape,
+                        backdrop = backdrop,
+                        backdropSize = mapSize,
+                        strength = 1.0f,
+                        blurRadius = 14.dp,
+                        contentAlignment = Alignment.Center,
+                        onClick = { compact = !compact }
+                    ) {
+                        DeckArrow(compact)
+                    }
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().blockTouches()
                             .pointerInput(Unit) {
@@ -978,3 +996,33 @@ private fun TelemetryCell(
 
 /** Stops map gestures from passing through a panel to the map underneath. */
 private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+/** Chevron that points up to expand and down to collapse. It flips on every change, then nudges twice that way. */
+@Composable
+private fun DeckArrow(compact: Boolean) {
+    val point by animateFloatAsState(
+        if (compact) 1f else -1f,
+        if (Options.reducedMotion) snap() else spring(dampingRatio = 0.55f, stiffness = 320f),
+        label = "deckArrow"
+    )
+    val nudge = remember { Animatable(0f) }
+    LaunchedEffect(compact) {
+        nudge.snapTo(0f)
+        if (Options.reducedMotion) return@LaunchedEffect
+        delay(350)
+        repeat(2) {
+            nudge.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            nudge.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+        }
+    }
+    val color = LeanTrackColors.CrispWhite
+    val description = if (compact) "Expand dashboard" else "Collapse dashboard"
+    Canvas(Modifier.size(width = 20.dp, height = 14.dp).semantics { contentDescription = description }) {
+        val rise = 3.dp.toPx() * point
+        val y = center.y - 3.dp.toPx() * nudge.value * (if (compact) 1f else -1f)
+        val w = 2.5.dp.toPx()
+        val tip = Offset(center.x, y - rise)
+        drawLine(color, Offset(center.x - 7.dp.toPx(), y + rise), tip, w, cap = StrokeCap.Round)
+        drawLine(color, tip, Offset(center.x + 7.dp.toPx(), y + rise), w, cap = StrokeCap.Round)
+    }
+}
