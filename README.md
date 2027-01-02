@@ -9,13 +9,13 @@ Most riders remember how a ride felt but not what actually happened. RideMetric 
 ## Features
 
 ### Live dashboard
-- Lean angle gauge with your maximum left and right
+- Experimental lean angle gauge with your maximum left and right (not yet validated)
 - GPS speed
 - G-force meter for cornering, acceleration and braking
 - Map that follows your position
 
 ### Ride recording
-- Start and stop manually, or let a ride start on its own once you're moving
+- Start and stop manually, or let a ride start on its own while the app is open on screen
 - Recording stops automatically after you've been stationary for a while
 
 ### Ride history
@@ -50,7 +50,7 @@ Most riders remember how a ride felt but not what actually happened. RideMetric 
 3. Tap **Calibrate** and keep still until the countdown ends.
 
 ### Recording a ride
-1. Tap **Start ride**, or just ride and let it start on its own.
+1. Tap **Start ride**, or keep RideMetric open on screen and let it start on its own.
 2. Tap **Stop ride** when you're done.
 
 ### Reviewing and sharing

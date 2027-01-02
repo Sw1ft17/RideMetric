@@ -5,6 +5,10 @@ import android.os.SystemClock
 import kotlin.math.*
 
 private const val G = 9.81f
+private const val MAX_LEAN_DEG = 65f
+private const val MAX_GYRO_SPREAD = 0.08 // rad/s
+private const val MAX_GYRO_MEAN = 0.15 // rad/s
+private const val MAX_ACCEL_SPREAD = 1.0 // m/s^2
 private fun dot(a: FloatArray, b: FloatArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 private fun unit(a: FloatArray): FloatArray {
     val n = sqrt(dot(a, a))
@@ -34,6 +38,24 @@ class LeanEngine(private val prefs: SharedPreferences) {
     private val sumA = FloatArray(3)
     private val sumW = FloatArray(3)
     private var countW = 0
+    private val sqW = DoubleArray(3)
+    private val sqA = DoubleArray(3)
+    private var countA = 0
+    private var calibrationFailed = false
+    /** True while the estimate is past what a motorcycle can do, so it must not be shown or recorded. */
+    var outOfRange = false
+        private set
+
+    /** True once after a calibration was rejected for movement. */
+    fun consumeCalibrationFailed() = calibrationFailed.also { calibrationFailed = false }
+
+    private fun resetCapture() {
+        sumA.fill(0f); sumW.fill(0f); sqA.fill(0.0); sqW.fill(0.0); countA = 0; countW = 0
+    }
+
+    /** RMS distance of the captured samples from their own mean. */
+    private fun spread(sum: FloatArray, sq: DoubleArray, n: Int): Double =
+        sqrt((0..2).sumOf { i -> val m = sum[i].toDouble() / n; (sq[i] / n - m * m).coerceAtLeast(0.0) })
     private var calStart = -1L
     private var calCountdownEnd = -1L
     private var collectingCalibration = false
@@ -52,7 +74,8 @@ class LeanEngine(private val prefs: SharedPreferences) {
         prefs.getString(key, null)?.split(",")?.map { it.toFloat() }?.toFloatArray()
 
     fun calibrate() {
-        sumA.fill(0f); sumW.fill(0f); countW = 0
+        resetCapture()
+        calibrationFailed = false
         // Give the rider five seconds to place/secure the phone in its riding position.
         calStart = SystemClock.elapsedRealtimeNanos()
         calCountdownEnd = calStart + 5_000_000_000L
@@ -62,7 +85,10 @@ class LeanEngine(private val prefs: SharedPreferences) {
     fun onAccel(v: FloatArray) {
         v.copyInto(accel, 0, 0, 3)
         logSensor(SensorRow(SystemClock.elapsedRealtimeNanos(), "accelerometer", v[0], v[1], v[2], null))
-        if (calibrating && collectingCalibration) for (i in 0..2) sumA[i] += v[i]
+        if (calibrating && collectingCalibration) {
+            for (i in 0..2) { sumA[i] += v[i]; sqA[i] += v[i].toDouble() * v[i] }
+            countA++
+        }
     }
 
     fun onGyro(v: FloatArray, ns: Long): Float? {
@@ -74,9 +100,9 @@ class LeanEngine(private val prefs: SharedPreferences) {
                 if (ns < calCountdownEnd) return null
                 collectingCalibration = true
                 calStart = ns
-                sumA.fill(0f); sumW.fill(0f); countW = 0
+                resetCapture()
             }
-            for (i in 0..2) sumW[i] += v[i]
+            for (i in 0..2) { sumW[i] += v[i]; sqW[i] += v[i].toDouble() * v[i] }
             countW++
             if (ns - calStart > 2_000_000_000L && countW > 20 && dot(sumA, sumA) > 0f) finish()
             return null
@@ -97,12 +123,23 @@ class LeanEngine(private val prefs: SharedPreferences) {
             lean += (atan(-speed * yaw / G) - lean) * (dt / 5f)
         }
         val degrees = lean * (180f / PI.toFloat())
-        // A motorcycle lean reading beyond 90 degrees is not a useful riding estimate;
-        // constrain the live output so a wrapped/drifting state cannot pollute ride peaks.
-        return degrees.coerceIn(-65f, 65f) // about the most a MotoGP bike leans
+        // Past about MotoGP lean the estimate is wrong. Report nothing instead of a fake peak.
+        outOfRange = abs(degrees) > MAX_LEAN_DEG
+        return if (outOfRange) null else degrees
     }
 
     private fun finish() {
+        // Reject a capture taken while moving. Thresholds are starting values; tune them on the bike.
+        val rotation = sqrt((0..2).sumOf { i -> val m = sumW[i].toDouble() / countW; m * m })
+        if (countA < 20 || spread(sumW, sqW, countW) > MAX_GYRO_SPREAD || rotation > MAX_GYRO_MEAN ||
+            spread(sumA, sqA, countA) > MAX_ACCEL_SPREAD
+        ) {
+            calibrationFailed = true
+            calStart = -1L
+            calCountdownEnd = -1L
+            collectingCalibration = false
+            return
+        }
         val u = unit(sumA)
         // Screen faces the rider, so the back of the phone is forward. Lying flat: the top is forward.
         val raw = if (abs(u[2]) < 0.9f) floatArrayOf(0f, 0f, -1f) else floatArrayOf(0f, 1f, 0f)

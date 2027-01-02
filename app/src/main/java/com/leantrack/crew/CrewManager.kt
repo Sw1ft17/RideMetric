@@ -10,6 +10,8 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcast
@@ -17,6 +19,8 @@ import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -291,6 +295,7 @@ object CrewManager {
             supabaseKey = supabaseKey
         ) {
             install(Auth)
+            install(Postgrest)
             install(Realtime)
         }.also { client = it }
     }
@@ -415,7 +420,30 @@ object CrewManager {
                 if (attemptCounter.get() != myAttempt) return@launch
 
                 // Stage 2: Create channel and attach independent listener jobs (won't cancel joinJob).
-                val channel = sb.channel("crew:$room")
+                // Membership is checked by the database before the private channel will open.
+                try {
+                    withTimeout(AUTH_TIMEOUT_MS) {
+                        sb.postgrest.rpc(
+                            if (isHost) "create_crew" else "join_crew",
+                            buildJsonObject { put("p_code", room) }
+                        )
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    throw StageException("membership", "Crew check timed out. Check your internet.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.e(TAG, "[CREW] membership_fail: ${shortError(e)}", e)
+                    throw StageException(
+                        "membership",
+                        if (isHost) "Couldn't host this code. Check supabase_crew_setup.sql was run."
+                        else "Couldn't join. Check the code, or ask the host to host again."
+                    )
+                }
+
+                if (attemptCounter.get() != myAttempt) return@launch
+
+                val channel = sb.channel("crew:$room") { isPrivate = true }
                 newChannel = channel
                 activeChannel = channel
 

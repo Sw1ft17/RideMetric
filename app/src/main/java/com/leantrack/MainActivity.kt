@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
     private var calibrating by mutableStateOf(false)
     private var calibrationSeconds by mutableIntStateOf(0)
     private var calibrated by mutableStateOf(false)
+    private var leanInvalid by mutableStateOf(false)
     private var screen by mutableStateOf<Screen>(Screen.Dashboard)
     private val appPrefs by lazy { getSharedPreferences("leantrack_settings", MODE_PRIVATE) }
     private var showLeanHud by mutableStateOf(true)
@@ -376,6 +377,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         calibrating = engine.calibrating
         calibrationSeconds = engine.calibrationSecondsRemaining
         calibrated = engine.calibrated
+        leanInvalid = calibrated && !calibrating && engine.outOfRange
+        if (engine.consumeCalibrationFailed()) {
+            Toast.makeText(this, "Calibration rejected: hold the bike still and try again", Toast.LENGTH_LONG).show()
+        }
         if (SystemClock.elapsedRealtime() - engine.speedAt > 3000) { kmh = null; liveLongG = 0f }
         if (degrees != null) {
             lean = degrees
@@ -735,7 +740,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                         ) {
                             if (showLeanHud) TelemetryCell(
                                 label = if (calibrated && !calibrating) "LEAN" else "CALIBRATE",
-                                value = "${abs(lean).roundToInt()}°",
+                                value = if (leanInvalid) "--" else "${abs(lean).roundToInt()}°",
                                 valueColor = leanColor,
                                 modifier = Modifier.weight(1f)
                             )
@@ -776,7 +781,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                         }
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
-                                                "${abs(lean).roundToInt()}°",
+                                                if (leanInvalid) "--" else "${abs(lean).roundToInt()}°",
                                                 color = LeanTrackColors.LeanReadout,
                                                 fontSize = 40.sp,
                                                 fontWeight = FontWeight.Black
@@ -786,6 +791,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
                                                     calibrating && calibrationSeconds > 0 -> "HOLD ${calibrationSeconds}s"
                                                     calibrating -> "CALIBRATING…"
                                                     !calibrated -> "TAP CALIBRATE"
+                                                    leanInvalid -> "NO READING"
                                                     abs(lean) < 2f -> "UPRIGHT"
                                                     lean > 0f -> "RIGHT"
                                                     else -> "LEFT"

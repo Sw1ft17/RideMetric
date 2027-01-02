@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,7 +16,7 @@ android {
         manifestPlaceholders["appLabel"] = "RideMetric Dev"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
+        versionCode = 16
         fun cleanEnv(name: String): String =
             (System.getenv(name) ?: "")
                 .trim()
@@ -37,16 +39,31 @@ android {
         val supabaseKey = escapeBuildConfig(cleanEnv("SUPABASE_KEY"))
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
-        versionName = "0.0.4"
+        versionName = "0.0.5"
     }
 
     signingConfigs {
         getByName("debug") {
-            storeFile = file("debug.p12")
-            storeType = "pkcs12"
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            // Private key from GitHub Secrets. Without the secrets, fall back to the old committed key if present.
+            val secret = (System.getenv("SIGNING_KEYSTORE_BASE64") ?: "").trim()
+            val password = (System.getenv("SIGNING_PASSWORD") ?: "").trim()
+            if (secret.isNotEmpty() && password.isNotEmpty()) {
+                val out = layout.buildDirectory.file("signing.p12").get().asFile
+                out.parentFile.mkdirs()
+                out.writeBytes(Base64.getMimeDecoder().decode(secret))
+                storeFile = out
+                storeType = "pkcs12"
+                storePassword = password
+                keyAlias = "ridemetric"
+                keyPassword = password
+            } else if (file("debug.p12").exists()) {
+                logger.warn("WARNING: signing with the public debug.p12. Set the SIGNING_* secrets.")
+                storeFile = file("debug.p12")
+                storeType = "pkcs12"
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
@@ -99,6 +116,7 @@ dependencies {
     implementation(platform("io.github.jan-tennert.supabase:bom:3.9.0"))
     implementation("io.github.jan-tennert.supabase:auth-kt")
     implementation("io.github.jan-tennert.supabase:realtime-kt")
+    implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.ktor:ktor-client-okhttp:3.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }
