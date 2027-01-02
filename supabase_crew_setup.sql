@@ -1,5 +1,5 @@
--- RideMetric 0.0.5: private Crew Up channels. Run this whole file in the Supabase SQL Editor.
--- Also: enable Anonymous Sign-Ins, and once every rider has 0.0.5,
+-- RideMetric 0.0.4: private Crew Up channels. Run this whole file in the Supabase SQL Editor.
+-- Also: enable Anonymous Sign-Ins, and once every rider has this build,
 -- turn OFF "Allow public access" under Realtime settings.
 
 create table if not exists public.crew_rooms (

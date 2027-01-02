@@ -11,10 +11,11 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.leantrack.MainActivity
+import com.leantrack.Tracker
 
 /**
  * Keeps the app alive and the sensors and GPS running while a ride is recording,
- * including when the screen turns off. It holds a notification and a wake lock and does nothing else.
+ * including when the screen turns off. It holds the notification and wake lock and keeps [Tracker] running.
  */
 class RideService : Service() {
 
@@ -57,10 +58,13 @@ class RideService : Service() {
                 acquire(WAKE_LOCK_MAX_MS)
             }
         }
+        Tracker.init(applicationContext)
+        Tracker.start()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        if (!Tracker.uiVisible) Tracker.stop()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         super.onDestroy()

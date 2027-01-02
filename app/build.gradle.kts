@@ -16,7 +16,7 @@ android {
         manifestPlaceholders["appLabel"] = "RideMetric Dev"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
+        versionCode = 15
         fun cleanEnv(name: String): String =
             (System.getenv(name) ?: "")
                 .trim()
@@ -39,7 +39,7 @@ android {
         val supabaseKey = escapeBuildConfig(cleanEnv("SUPABASE_KEY"))
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
-        versionName = "0.0.5"
+        versionName = "0.0.4"
     }
 
     signingConfigs {

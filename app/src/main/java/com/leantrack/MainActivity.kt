@@ -36,12 +36,7 @@ import com.leantrack.ui.metersBetween
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
@@ -137,23 +132,19 @@ private sealed interface Screen {
     data class Detail(val id: Long) : Screen
 }
 
-class MainActivity : ComponentActivity(), SensorEventListener, LocationListener {
-    private lateinit var engine: LeanEngine
-    private lateinit var sensors: SensorManager
-    private lateinit var locations: LocationManager
-    private var lean by mutableFloatStateOf(0f)
-    private var maxL by mutableFloatStateOf(0f)
-    private var maxR by mutableFloatStateOf(0f)
-    private var kmh by mutableStateOf<Int?>(null)
-    private var liveLongG by mutableFloatStateOf(0f)
-    private var prevSpeedMps = 0f
-    private var prevSpeedAtMs = 0L
-    private var fix by mutableStateOf<LiveFix?>(null)
-    private var lastBearing: Float? = null
-    private var calibrating by mutableStateOf(false)
-    private var calibrationSeconds by mutableIntStateOf(0)
-    private var calibrated by mutableStateOf(false)
-    private var leanInvalid by mutableStateOf(false)
+class MainActivity : ComponentActivity() {
+    private val engine get() = Tracker.engine
+    private var lean by Tracker::lean
+    private var maxL by Tracker::maxL
+    private var maxR by Tracker::maxR
+    private var kmh by Tracker::kmh
+    private var liveLongG by Tracker::liveLongG
+    private var fix by Tracker::fix
+    private var calibrating by Tracker::calibrating
+    private var calibrationSeconds by Tracker::calibrationSeconds
+    private var calibrated by Tracker::calibrated
+    private var leanInvalid by Tracker::leanInvalid
+    private var autoArmed by Tracker::autoArmed
     private var screen by mutableStateOf<Screen>(Screen.Dashboard)
     private val appPrefs by lazy { getSharedPreferences("leantrack_settings", MODE_PRIVATE) }
     private var showLeanHud by mutableStateOf(true)
@@ -164,7 +155,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
     /** The dashboard's slide-in plays once per launch, not every time you come back to it. */
     private var introDone = false
     private val askLocation =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { startGps() }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Tracker.start() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -174,14 +165,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         Options.load(applicationContext)
         Voice.init(applicationContext)
-        engine = LeanEngine(getSharedPreferences("lean", MODE_PRIVATE))
-        calibrated = engine.calibrated
+        Tracker.init(applicationContext)
         showLeanHud = appPrefs.getBoolean("show_lean_hud", true)
         showSpeedHud = appPrefs.getBoolean("show_speed_hud", true)
         heatMapEnabled = appPrefs.getBoolean("heat_map", true)
         glassUiEnabled = appPrefs.getBoolean("glass_ui", true)
-        sensors = getSystemService(SensorManager::class.java)
-        locations = getSystemService(LocationManager::class.java)
         RideStore.recoverParts(applicationContext, RideRecorder.activeId)
         AppLog.init(applicationContext)
         AppLog.i("RideMetric", AppLog.buildHeader())
@@ -274,55 +262,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         return list.toTypedArray()
     }
 
-    private fun startGps() {
-        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) return
-        try {
-            val recent = sequenceOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .filter { it in locations.allProviders }
-                .mapNotNull { provider -> runCatching { locations.getLastKnownLocation(provider) }.getOrNull() }
-                .maxByOrNull { it.time }
-            if (fix == null && recent != null) {
-                fix = LiveFix(recent.latitude, recent.longitude, if (recent.hasBearing()) recent.bearing else lastBearing)
-            }
-            if (recent != null) {
-                val f = fix ?: LiveFix(recent.latitude, recent.longitude, if (recent.hasBearing()) recent.bearing else lastBearing)
-                val recentKmh = if (recent.hasSpeed() && recent.speed >= 0.8f) (recent.speed * 3.6f).roundToInt() else (kmh ?: 0)
-                CrewManager.updateLocalLocation(f.lat, f.lon, f.bearing, recentKmh)
-            }
-            if (fine && LocationManager.GPS_PROVIDER in locations.allProviders) {
-                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
-            }
-            if (LocationManager.NETWORK_PROVIDER in locations.allProviders) {
-                locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2500L, 0f, this)
-            }
-        } catch (e: SecurityException) {
-            AppLog.w("RideMetric", "Location permission missing while starting updates", e)
-        } catch (e: IllegalArgumentException) {
-            AppLog.w("RideMetric", "Location provider unavailable", e)
-        }
-    }
-
-    private var autoArmed = true
-    private var fastFixes = 0
-
-    private fun autoStartCheck(location: Location) {
-        val now = location.speed * 3.6f
-        if (now < RideConfig.AUTO_REARM_KMH) autoArmed = true
-        if (RideRecorder.recording || !autoArmed) {
-            fastFixes = 0
-            return
-        }
-        val good = !location.hasAccuracy() || location.accuracy <= RideConfig.AUTO_START_MAX_ACCURACY_M
-        fastFixes = if (good && now > RideConfig.AUTO_START_KMH) fastFixes + 1 else 0
-        if (fastFixes >= RideConfig.AUTO_START_FIXES) {
-            fastFixes = 0
-            RideRecorder.start(applicationContext)
-            Toast.makeText(this, "Ride started automatically", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private fun toggleRide() {
         if (RideRecorder.recording) {
             autoArmed = false
@@ -345,91 +284,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, LocationListener 
         showSpeedHud = appPrefs.getBoolean("show_speed_hud", true)
         heatMapEnabled = appPrefs.getBoolean("heat_map", true)
         glassUiEnabled = appPrefs.getBoolean("glass_ui", true)
-        for (type in intArrayOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE)) {
-            sensors.getDefaultSensor(type)?.let {
-                sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-            }
-        }
-        startGps()
+        Tracker.uiVisible = true
+        Tracker.start()
     }
 
     override fun onPause() {
-        if (!RideRecorder.recording) {
-            sensors.unregisterListener(this)
-            locations.removeUpdates(this)
-        }
+        Tracker.uiVisible = false
+        if (!RideRecorder.recording) Tracker.stop()
         super.onPause()
     }
-
-    override fun onDestroy() {
-        sensors.unregisterListener(this)
-        locations.removeUpdates(this)
-        if (!isChangingConfigurations && RideRecorder.recording) RideRecorder.stop(applicationContext)
-        super.onDestroy()
-    }
-
-    override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
-            engine.onAccel(event.values)
-            return
-        }
-        val degrees = engine.onGyro(event.values, event.timestamp)
-        calibrating = engine.calibrating
-        calibrationSeconds = engine.calibrationSecondsRemaining
-        calibrated = engine.calibrated
-        leanInvalid = calibrated && !calibrating && engine.outOfRange
-        if (engine.consumeCalibrationFailed()) {
-            Toast.makeText(this, "Calibration rejected: hold the bike still and try again", Toast.LENGTH_LONG).show()
-        }
-        if (SystemClock.elapsedRealtime() - engine.speedAt > 3000) { kmh = null; liveLongG = 0f }
-        if (degrees != null) {
-            lean = degrees
-            maxR = max(maxR, degrees)
-            maxL = max(maxL, -degrees)
-            RideRecorder.onLean(degrees)
-            val f = fix
-            CrewManager.updateLocalTelemetry(f?.lat, f?.lon, f?.bearing, kmh ?: 0, degrees)
-        }
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-
-    override fun onLocationChanged(location: Location) {
-        GpsStatus.onFix(location)
-        if (location.hasBearing() && location.speed > 1.5f) lastBearing = location.bearing
-        fix = LiveFix(location.latitude, location.longitude, lastBearing)
-        val locKmh = if (location.hasSpeed()) {
-            if (location.speed < 0.8f) 0 else (location.speed * 3.6f).roundToInt()
-        } else {
-            kmh ?: 0
-        }
-        CrewManager.updateLocalLocation(location.latitude, location.longitude, lastBearing, locKmh)
-        if (!location.hasSpeed()) return
-        val now = SystemClock.elapsedRealtime()
-        val speedMps = if (location.speed < 0.8f) 0f else location.speed
-        if (prevSpeedAtMs > 0L) {
-            val dtS = (now - prevSpeedAtMs) / 1000f
-            if (dtS in 0.5f..5f) {
-                val rawG = ((speedMps - prevSpeedMps) / dtS / 9.81f).coerceIn(-1.5f, 1.5f)
-                liveLongG += (rawG - liveLongG) * 0.45f
-                if (abs(liveLongG) < 0.005f) liveLongG = 0f
-            } else {
-                liveLongG = 0f
-            }
-        }
-        prevSpeedMps = speedMps
-        prevSpeedAtMs = now
-        engine.speed = location.speed
-        engine.speedAt = now
-        kmh = if (location.speed < 0.8f) 0 else (location.speed * 3.6f).roundToInt()
-        RideRecorder.onFix(applicationContext, location)
-        autoStartCheck(location)
-    }
-
-    override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
-    @Deprecated("Deprecated in Java")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
     @Composable
     private fun Dashboard() {

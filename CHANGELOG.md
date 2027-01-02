@@ -1,12 +1,11 @@
 # RideMetric Changelog
 
-## 0.0.5 (versionCode 16)
+## 0.0.4 (versionCode 15)
+- Ride recording no longer stops when the screen is closed; sensors and GPS run outside it.
 - Calibration is rejected if the bike or phone moves during capture.
 - Lean past 65 degrees shows as no reading instead of being clamped.
 - Crew channels are private with database membership checks (run supabase_crew_setup.sql).
 - The signing key can come from GitHub Secrets.
-
-## 0.0.4 (versionCode 15)
 - Arrow above the bottom deck expands and collapses it.
 - Gas stations are off by default and fade out sooner.
 - Crew host can turn pin dropping off for all members.
