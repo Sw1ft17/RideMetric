@@ -16,6 +16,8 @@ env:
   SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
   STADIA_API_KEY: ${{ secrets.STADIA_API_KEY }}
   SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+  SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+  SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
 
 jobs:
   build:
